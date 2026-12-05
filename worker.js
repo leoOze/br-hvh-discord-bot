@@ -364,8 +364,17 @@ export class Bot extends DurableObject {
             .sort((a,b)=>b.elo-a.elo||b.wins-a.wins||a.id.localeCompare(b.id)).slice(0,100);
           const queue=s.permanentQueues?.[size];
           const entries=queue?.entries?.map(entry=>({id:entry.user,name:entry.name??names[entry.user]??"Jogador"}))??[];
+          const user = String(i.user ?? "");
+          const match = user && queueOrder(s).find(game => game.size === size &&
+            game.stage !== "open" && game.players?.includes(user));
           return Response.json({mode:size,players,queue:{configured:!!queue,count:entries.length,players:entries,
-            position:i.user?entries.findIndex(entry=>entry.id===String(i.user))+1:0},
+            position:user?entries.findIndex(entry=>entry.id===user)+1:0},
+            ...(user && { steamLinked: validSteamId(s.steam?.[user]) }),
+            ...(match && { match: { number: match.number, stage: match.stage,
+              map: ["assigned", "live"].includes(match.stage) ? match.maps?.[0] : undefined,
+              url: match.message && this.env.DISCORD_GUILD_ID
+                ? `https://discord.com/channels/${this.env.DISCORD_GUILD_ID}/${match.channel}/${match.message}`
+                : null } }),
             server:{connectedPlayers:s.bridgePlayers?.length??0,seenAt:s.bridgeSeenAt??null}});
         }
         if(i.action==="leaderboard"){
