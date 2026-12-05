@@ -72,9 +72,16 @@ function useConnectedAccounts(state,connected) {
 const tag = id => "<@"+id+">";
 const connectCommand = env => (env.CS2_PASSWORD?'password "'+env.CS2_PASSWORD+'"; ':"")+
   "connect "+(env.CS2_ADDRESS??"127.0.0.1:27115");
+function captainVotes(game) {
+  return Object.entries(game.votes ?? {})
+    .filter(([voter, candidate]) => voter !== candidate &&
+      game.players.includes(voter) && game.players.includes(candidate))
+    .map(([, candidate]) => candidate);
+}
+
 function advance(g, choice) {
   if(g.stage==="vote"){
-    const votes=Object.values(g.votes);
+    const votes=captainVotes(g);
     const candidates=g.players.map(id=>({id,n:votes.filter(v=>v===id).length,t:Math.random()}))
       .sort((a,b)=>b.n-a.n||a.t-b.t).map(x=>x.id);
     g.teams=[[candidates[0]],[candidates[1]]];
@@ -137,7 +144,7 @@ function card(g,env){
   if(g.teams) description+="\nTime A "+g.teams[0].map(tag).join(" ")+"\nTime B "+g.teams[1].map(tag).join(" ");
   if(g.rosterRevision&&g.appliedRevision!==g.rosterRevision)description+="\nAguardando sincronização da substituição no CS2.";
   if(active){
-    const turn=g.stage==="vote"?Object.keys(g.votes).length+"/"+g.players.length+" votos":
+    const turn=g.stage==="vote"?captainVotes(g).length+"/"+g.players.length+" votos":
       "Vez do capitão do Time "+(team===0?"A":"B")+": "+tag(g.teams[team][0]);
     description+="\n"+turn+" · <t:"+Math.floor(g.deadline/1000)+":R>";
   }
@@ -558,8 +565,9 @@ export class Bot extends DurableObject {
       else if(action===g.stage&&hasTurn(g)){
         const choice=value??i.data.values?.[0];
         if(action==="vote"&&g.players.includes(user)&&g.players.includes(choice)){
+          if (choice === user) return answer("Vote em outro jogador para capitão.");
           g.votes[user]=choice;
-          if(Object.keys(g.votes).length===g.players.length)advance(g);
+          if(captainVotes(g).length===g.players.length)advance(g);
         } else if(action==="draft"&&g.teams[g.order[0]][0]===user&&g.left.includes(choice))advance(g,choice);
         else if(action==="veto"&&g.teams[g.turn][0]===user&&g.maps.includes(choice))advance(g,choice);
         else return answer(action==="vote"?"Votação disponível apenas aos jogadores do lobby.":

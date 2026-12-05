@@ -60,8 +60,10 @@ for(const manual of [false,true]) for(const {size,force4v4} of [1,2,3,5].map(siz
   if(manual){
    if(game.stage==="vote"){
     assert.match((await button("vote:1","999")).data.content,/disponível/);
+    assert.match((await button("vote:1","1")).data.content,/outro jogador/);
+    assert.equal(state.games.l.votes["1"], undefined);
     for(const [index,player] of game.players.entries()){
-     const vote=await button("vote:1",player);
+     const vote=await button(player==="1"?"vote:2":"vote:1",player);
      assert.equal(vote.type,7);
      if(index<game.players.length-1)assert.match(vote.data.embeds[0].description,new RegExp((index+1)+"/"+game.players.length+" votos"));
     }

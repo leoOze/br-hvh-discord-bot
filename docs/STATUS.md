@@ -21,11 +21,12 @@ React apresenta as telas. Um Worker valida sessões e pedidos. O bot atual usa D
 
 ## Próximos passos
 
-1. Concluir identidade visual BR hvh e componentes do frontend.
-2. Implementar login Discord com sessão segura e API web autenticada.
-3. Conectar fila, confirmação e veto ao estado compartilhado.
-4. Validar 2v2 e 5v5 de ponta a ponta numa instalação de teste.
-5. Apresentar ranking e histórico reais; depois copa piloto 2v2.
+1. Implementar primeiro no Discord os painéis permanentes de 1v1, 2v2 e 5v5. A fila por ordem de chegada cria a partida assim que houver jogadores elegíveis suficientes, sem exigir cargo Host ou /lobby. Preservar a prioridade de quem já espera e o vínculo SteamID64.
+2. Organizar os canais dedicados à fila. Para @everyone, permitir visualização e leitura do histórico e negar envio de mensagens. Manter acesso aos botões e garantir que o bot consiga publicar e editar painéis. Validar permissões efetivas com um membro comum.
+3. Ao formar a partida, separar imediatamente o grupo da fila seguinte. Em modos de equipe, iniciar a votação de capitães, depois a escolha dos times e o veto de mapas. No 1v1, cada jogador representa seu próprio lado e segue direto ao veto. Voto no próprio nome é rejeitado e votos antigos em si mesmo não contam.
+4. Validar os três modos no Discord e no CS2 antes de retomar a integração do site. Ver a [especificação da fila](https://github.com/leoOze/br-hvh-site/blob/main/docs/PROXIMA-ENTREGA.md).
+
+A regra contra voto no próprio nome já está no código do bot. A fila permanente e as permissões dos canais ainda precisam ser aplicadas e verificadas no Discord.
 
 ## Limites da publicação
 
