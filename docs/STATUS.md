@@ -21,7 +21,7 @@ React apresenta as telas. Um Worker valida sessões e pedidos. O bot atual usa D
 
 ## Próximos passos
 
-1. **Concluído no Discord:** painéis permanentes de 1v1, 2v2 e 5v5 publicados nos canais próprios. Cada painel mostra a fila e tem botões para entrar, sair e consultar **Minha busca**. A consulta e a confirmação de entrada são privadas e mostram o tempo decorrido; quando disponíveis, também incluem uma média recente de espera.
+1. **Concluído no Discord:** painéis permanentes de 1v1, 2v2 e 5v5 publicados nos canais próprios. Cada painel mostra publicamente o total e os nomes de quem está buscando, com botões para entrar, sair e consultar **Minha busca**. A consulta e a confirmação de entrada são privadas e mostram o tempo decorrido; quando disponíveis, também incluem uma média recente de espera.
 2. **Concluído no Worker:** fila persistente pela ordem de entrada, criação automática de partidas elegíveis e permissões dos canais configuradas para @everyone visualizar e ler o histórico sem enviar mensagens. Não é preciso executar `/lobby` para reabrir uma fila.
 3. **Concluído no código:** ao formar a partida, separar o grupo seguinte. Em modos de equipe, votação de capitães, escolha dos times e veto; no 1v1, seguir ao veto. Voto no próprio nome é rejeitado e votos antigos em si mesmo não contam.
 4. **Pendente:** testar cliques com membros comuns e concluir partidas reais nos três modos no CS2. A integração do site ainda não existe; ligar o site ao mesmo estado depois dessas validações. Ver a [especificação da fila](https://github.com/leoOze/br-hvh-site/blob/main/docs/PROXIMA-ENTREGA.md).

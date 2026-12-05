@@ -137,10 +137,22 @@ const permanentModes = [1, 2, 5];
 
 function queuePanel(size, queue) {
   const count = queue.entries.length;
+  const names = queue.entries.map(entry => String(entry.name || entry.user)
+    .replace(/[\r\n\t]+/g, " ").replace(/@/g, "＠").replace(/[<>]/g, "")
+    .replace(/\s+/g, " ").trim().slice(0, 80));
+  const lines = [];
+  let listed = 0;
+  for (const name of names) {
+    const line = `• ${name || "Jogador"}`;
+    if (lines.join("\n").length + line.length + 1 > 3400) break;
+    lines.push(line);
+    listed++;
+  }
+  if (listed < count) lines.push(`• … e mais ${count - listed}`);
   return {
     embeds: [{
       title: `Fila permanente · ${size}v${size}`,
-      description: `${count} na fila · ${size * 2} por partida\nA seleção segue a ordem de chegada. Vincule seu SteamID64 com /steam.`,
+      description: `${count} buscando · ${size * 2} por partida\nA seleção segue a ordem de chegada. Vincule seu SteamID64 com /steam.\n\n**Quem está buscando:**\n${lines.length ? lines.join("\n") : "Ninguém no momento."}`,
       color: 0x29cf82,
     }],
     components: [{ type: 1, components: [

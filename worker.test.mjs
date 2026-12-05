@@ -43,6 +43,12 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  assert.equal(BigInt(permissionWrites[0].payload.deny) & 2048n, 2048n);
  const enter = user => send({custom_id:"fila:5:entrar:setup"},user);
  assert.match((await enter("999")).data.content,/SteamID64/);
+ current.steam["16"]="76561200000009999";
+ assert.match((await enter("16")).data.content,/Buscando há/);
+ await bot.alarm();
+ const firstQueueUpdate=permissionWrites.find(write=>write.path.includes("messages/panel"));
+ assert.match(firstQueueUpdate.payload.embeds[0].description,/\*\*Quem está buscando:\*\*[\s\S]*• 16/);
+ await send({custom_id:"fila:5:sair:setup"},"16");
  for (const user of players.slice(10).concat(players.slice(0,5))) {
    const joined = await enter(user);
    assert.equal(joined.data.flags,64);
@@ -52,6 +58,11 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  await enter("11");
  assert.equal(current.permanentQueues[5].entries.length,10);
  assert.equal(Object.keys(current.games).length,1);
+ await bot.alarm();
+ const queueUpdate=permissionWrites.filter(write=>write.path.includes("messages/panel")).at(-1);
+ assert.match(queueUpdate.payload.embeds[0].description,/\*\*Quem está buscando:\*\*/);
+ for(const user of players.slice(10)) assert.ok(queueUpdate.payload.embeds[0].description.includes(`• ${user}`));
+ assert.doesNotMatch(queueUpdate.payload.embeds[0].description,/@everyone/);
  const result = await bot.fetch(new Request("https://local/bridge",{method:"POST",
    body:JSON.stringify({result:{matchid:1,map:"de_mirage",blue:13,red:7}})}));
  assert.equal(result.status,204);
