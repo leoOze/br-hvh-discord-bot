@@ -26,7 +26,9 @@ React apresenta as telas. Um Worker valida sessões e pedidos. O bot atual usa D
 3. Ao formar a partida, separar imediatamente o grupo da fila seguinte. Em modos de equipe, iniciar a votação de capitães, depois a escolha dos times e o veto de mapas. No 1v1, cada jogador representa seu próprio lado e segue direto ao veto. Voto no próprio nome é rejeitado e votos antigos em si mesmo não contam.
 4. Validar os três modos no Discord e no CS2 antes de retomar a integração do site. Ver a [especificação da fila](https://github.com/leoOze/br-hvh-site/blob/main/docs/PROXIMA-ENTREGA.md).
 
-A regra contra voto no próprio nome já está no código do bot. A fila permanente e as permissões dos canais ainda precisam ser aplicadas e verificadas no Discord.
+O código inclui a fila permanente, a rejeição de voto no próprio nome e a configuração de permissões pelo comando administrativo. Testes locais exercitam a rotação de quinze jogadores e a abertura da votação no 5v5. A ativação no Discord e a validação com o CS2 ainda estão pendentes.
+
+Quando mais de um modo estiver pronto, a prioridade entre modos segue a ordem em que chegou o último jogador necessário. Um jogador pode entrar em mais de uma fila, mas fica inelegível para outra escalação enquanto estiver em uma partida.
 
 ## Limites da publicação
 

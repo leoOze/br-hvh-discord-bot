@@ -8,6 +8,58 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 const code=fs.readFileSync("worker.js","utf8").replace('import { DurableObject } from "cloudflare:workers";','class DurableObject { constructor(ctx,env){Object.assign(this,{ctx,env:{...'+JSON.stringify(testConfig)+',...env}});} }');
 const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+
+{
+ const players = Array.from({length:15}, (_, index) => String(index + 1));
+ const steam = Object.fromEntries(players.map((user, index) => [user, String(76561200000000001n + BigInt(index))]));
+ let current = {counter:1, steam, games:{first:{id:"first",number:1,channel:"game",
+   size:5,stage:"live",players:players.slice(0,10),
+   teams:[players.slice(0,5),players.slice(5,10)],maps:["de_mirage"]}}};
+ const ctx = {
+   storage:{get:async()=>structuredClone(current),put:async(_,value)=>{current=structuredClone(value)},setAlarm:async()=>{}},
+   blockConcurrencyWhile: callback=>callback(), waitUntil:()=>{},
+ };
+ const bot = new Bot(ctx,{});
+ const permissionWrites = [];
+ bot.discordRequest = async (path, method, payload) => {
+   if (method === "GET") return Response.json({guild_id:"guild",type:0,permission_overwrites:[]});
+   if (method === "POST") {
+     assert.match(payload.embeds[0].title,/Votar no capitão/);
+     assert.equal(payload.enforce_nonce,true);
+     return Response.json({id:"match-card"});
+   }
+   permissionWrites.push({path, payload});
+   return new Response(null,{status:204});
+ };
+ const send = async (data,user,type=3,permissions="0") => (await bot.fetch(new Request("https://local",{
+   method:"POST",body:JSON.stringify({type,id:"setup",guild_id:"guild",channel_id:"game",
+     member:{permissions,user:{id:user,username:user}},message:{id:"panel"},data}),
+ }))).json();
+ const setup = {name:"painel-fila",options:[{name:"modo",value:5}]};
+ assert.match((await send(setup,"1",2)).data.content,/administradores/);
+ const panel = await send(setup,"1",2,"8");
+ assert.equal(panel.type,4);
+ assert.equal(BigInt(permissionWrites[0].payload.allow) & 1024n, 1024n);
+ assert.equal(BigInt(permissionWrites[0].payload.deny) & 2048n, 2048n);
+ const enter = user => send({custom_id:"fila:5:entrar:setup"},user);
+ assert.match((await enter("999")).data.content,/SteamID64/);
+ for (const user of players.slice(10).concat(players.slice(0,5))) await enter(user);
+ await enter("11");
+ assert.equal(current.permanentQueues[5].entries.length,10);
+ assert.equal(Object.keys(current.games).length,1);
+ const result = await bot.fetch(new Request("https://local/bridge",{method:"POST",
+   body:JSON.stringify({result:{matchid:1,map:"de_mirage",blue:13,red:7}})}));
+ assert.equal(result.status,204);
+ const next = current.games["queue-2"];
+ assert.deepEqual(next.players,players.slice(10).concat(players.slice(0,5)));
+ assert.equal(next.stage,"vote");
+ assert.equal(current.permanentQueues[5].entries.length,0);
+ await bot.alarm();
+ assert.equal(current.games["queue-2"].message,"match-card");
+ assert.equal(current.games["queue-2"].publishAt,undefined);
+ console.log("Fila permanente preserva a prioridade, valida SteamID64 e inicia votação após o resultado OK");
+}
+
 globalThis.fetch=async url=>Response.json(url.endsWith("/roles")
  ? [{id:"10",name:"Host",position:5},{id:"11",name:"Superior",position:6},{id:"12",name:"Inferior",position:4}]
  : {owner_id:"99"});

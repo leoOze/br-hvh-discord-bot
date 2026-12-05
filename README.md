@@ -46,6 +46,12 @@ node worker.test.mjs
 
 Testes locais usam IDs sintéticos e chamadas Discord simuladas. Cobrem fluxo manual e por prazo, assinatura das interações, voz, WL, substituição, movimentação, cadastro múltiplo, duas filas e resultados. Não substituem teste no Discord/CS2 real.
 
+## Painéis permanentes
+
+Após publicar o Worker, registre `painel-fila` com `node register.mjs painel-fila`. Um administrador roda `/painel-fila` no canal de texto dedicado a cada modo. O comando mantém as demais permissões de @everyone e configura visualização, histórico e bloqueio de envio. O bot precisa conseguir gerenciar as permissões do canal e publicar mensagens após a mudança. Verifique também as permissões adicionais de cargos e do próprio bot.
+
+Os jogadores usam **Entrar na fila** e **Sair da fila**. A ordem persiste. A partida recebe seu próprio card de votação e veto. O painel permanece disponível durante o jogo. Rodar o comando novamente no mesmo canal substitui os botões antigos sem perder a fila.
+
 ## Ranking novo
 
 Uma implantação nova tem estado vazio. O código inicia rating em 1000 quando necessário; não importa jogadores nem classificações antigas. Não remova um Durable Object existente para iniciar a nova liga: use Worker/namespace novo.

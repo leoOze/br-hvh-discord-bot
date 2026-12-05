@@ -132,6 +132,53 @@ function startLobby(g,env){
   g.step++;
   return true;
 }
+
+const permanentModes = [1, 2, 5];
+
+function queuePanel(size, queue) {
+  const count = queue.entries.length;
+  return {
+    embeds: [{
+      title: `Fila permanente · ${size}v${size}`,
+      description: `${count} na fila · ${size * 2} por partida\nA seleção segue a ordem de chegada. Vincule seu SteamID64 com /steam.`,
+      color: 0x29cf82,
+    }],
+    components: [{ type: 1, components: [
+      { type: 2, style: 3, label: "Entrar na fila", custom_id: `fila:${size}:entrar:${queue.panel}` },
+      { type: 2, style: 2, label: "Sair da fila", custom_id: `fila:${size}:sair:${queue.panel}` },
+    ] }],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+function formQueuedMatch(state, env) {
+  if (queueOrder(state).some(game => game.stage !== "live")) return;
+  const busy = new Set(queueOrder(state).flatMap(game => game.players));
+  const candidates = permanentModes.flatMap(size => {
+    const queue = state.permanentQueues?.[size];
+    if (!queue) return [];
+    const players = queue.entries.filter(entry => !busy.has(entry.user) &&
+      validSteamId(state.steam[entry.user])).slice(0, size * 2);
+    return players.length === size * 2 ? [{ size, queue, players }] : [];
+  });
+  candidates.sort((a, b) => a.players.at(-1).sequence - b.players.at(-1).sequence);
+  const next = candidates[0];
+  if (!next) return;
+  const number = state.counter + 1;
+  const game = {
+    id: `queue-${number}`, number, host: null, channel: next.queue.channel,
+    size: next.size, players: next.players.map(entry => entry.user),
+    names: Object.fromEntries(next.players.map(entry => [entry.user, entry.name])),
+    votes: {}, stage: "open", step: 0,
+  };
+  if (!startLobby(game, env)) return;
+  state.counter = number;
+  game.publishAt = Date.now();
+  state.games[game.id] = game;
+  const selected = new Set(game.players);
+  next.queue.entries = next.queue.entries.filter(entry => !selected.has(entry.user));
+  next.queue.refreshAt = Date.now();
+}
 function card(g,env){
   const id=action=>g.id+":"+g.step+":"+action;
   const active=hasTurn(g);
@@ -293,6 +340,7 @@ export class Bot extends DurableObject {
           if(finished.stage==="done")return new Response(null,{status:204});
           if(finished.stage!=="live")return new Response(null,{status:409});
           finishResult(s,finished,blue,red);
+          formQueuedMatch(s,this.env);
           syncQueue(s);
           await this.ctx.storage.put("state",s);
           await this.scheduleTurns(s);
@@ -332,12 +380,54 @@ export class Bot extends DurableObject {
         channelGames.find(g=>g.players.includes(options.sai)||g.dropped?.[options.sai])??g;
       const host=()=>g&&(g.host===user||(BigInt(i.member.permissions??0)&32n)!==0n);
       const persist=async()=>{
+        formQueuedMatch(s,this.env);
         syncQueue(s);
         await this.ctx.storage.put("state",s);
         await this.scheduleTurns(s);
       };
       const [target,step,action,value]=(i.data.custom_id??"").split(":");
       let command=i.data.name;
+      if (command === "painel-fila") {
+        if ((BigInt(i.member.permissions ?? 0) & 8n) === 0n)
+          return answer("Somente administradores podem configurar a fila.");
+        const size = options.modo;
+        if (!permanentModes.includes(size)) return answer("Modo inválido.");
+        const queues = s.permanentQueues ??= {};
+        const existing = queues[size];
+        if (existing && existing.channel !== i.channel_id)
+          return answer(`O painel desse modo já está em <#${existing.channel}>.`);
+        try {
+          await this.setQueueChannelPermissions(i.channel_id, i.guild_id);
+        } catch (error) {
+          return answer(error instanceof Error && error.message === "Canal inválido." ? error.message :
+            "Não consegui configurar o canal. Confira se o bot tem permissão para gerenciar canais e permissões.");
+        }
+        const queue = queues[size] = { channel: i.channel_id, panel: i.id, entries: existing?.entries ?? [] };
+        await persist();
+        return Response.json({ type: 4, data: queuePanel(size, queue) });
+      }
+      if (target === "fila" && i.type === 3) {
+        const size = Number(step);
+        const queue = s.permanentQueues?.[size];
+        if (!queue || queue.panel !== value || queue.channel !== i.channel_id || !i.message?.id ||
+            (queue.message && queue.message !== i.message.id))
+          return answer("Painel de fila inválido.");
+        if (action === "entrar") {
+          if (!validSteamId(s.steam[user])) return answer("Vincule seu SteamID64 com /steam.");
+          if (!queue.entries.some(entry => entry.user === user)) {
+            s.queueSequence = (s.queueSequence ?? 0) + 1;
+            queue.entries.push({
+              user, sequence: s.queueSequence,
+              name: i.member.nick || i.member.user.global_name || i.member.user.username,
+            });
+          }
+        } else if (action === "sair") {
+          queue.entries = queue.entries.filter(entry => entry.user !== user);
+        } else return answer("Ação indisponível.");
+        queue.message = i.message.id;
+        await persist();
+        return Response.json({ type: 7, data: queuePanel(size, queue) });
+      }
       if(target&&i.type===3){
         const clicked=s.games[target];
         if(!clicked||clicked.channel!==i.channel_id||(clicked.message&&clicked.message!==i.message?.id))return answer("Card desatualizado.");
@@ -409,7 +499,9 @@ export class Bot extends DurableObject {
           return answer(accounts.length?"Contas Steam de "+tag(account)+":\n"+accounts.slice(0,50).map(id=>id+(id===s.steam[account]?" · selecionada":"")).join("\n")+(accounts.length>50?"\nMais "+(accounts.length-50)+" contas cadastradas.":""):"Nenhum SteamID cadastrado.",{allowed_mentions:{parse:[]}});
         }
         case "unlink": {
-          if(games.some(g=>ongoing(g)&&g.players.includes(user)))return answer("Saia da fila ou aguarde o fim da partida antes de desvincular.");
+          if(games.some(g=>ongoing(g)&&g.players.includes(user)) ||
+            Object.values(s.permanentQueues ?? {}).some(q=>q.entries.some(entry=>entry.user===user)))
+            return answer("Saia da fila ou aguarde o fim da partida antes de desvincular.");
           const accounts=steamIds(s,user);
           if(!accounts.length)return answer("Você não tem SteamID vinculado.");
           if(options.steamid!==undefined&&!accounts.includes(options.steamid))return answer("Esse SteamID não está vinculado a você.");
@@ -426,6 +518,8 @@ export class Bot extends DurableObject {
           return answer(options.steamid?"SteamID desvinculado. Contas restantes: "+remaining.length+".":"Todos os SteamIDs foram desvinculados. Use /steam para vincular novamente.");
         }
         case "lobby":
+          if (Object.values(s.permanentQueues ?? {}).some(queue => queue.channel === i.channel_id))
+            return answer("Use o botão Entrar na fila no painel deste canal.");
           if(!await canHost(i,this.env))return answer("Apenas o cargo Host ou superior pode abrir lobby.");
           if(![1,2,3,5].includes(options.modo))return answer("Modo inválido.");
           if(queueOrder(s).length>=2)return answer("Já há duas partidas na fila: uma atual e uma próxima. Aguarde uma terminar ou cancele um lobby.");
@@ -674,6 +768,20 @@ export class Bot extends DurableObject {
     })));
   }
 
+  async setQueueChannelPermissions(channelId, guildId) {
+    const path = "channels/" + channelId;
+    const channel = await (await this.discordRequest(path, "GET", undefined, 1000)).json();
+    if (channel.guild_id !== guildId || channel.type !== 0) throw new Error("Canal inválido.");
+    const everyone = channel.permission_overwrites?.find(entry => entry.id === guildId);
+    const read = (1n << 10n) | (1n << 16n);
+    const send = (1n << 11n) | (1n << 38n) | (1n << 35n) | (1n << 36n);
+    await this.discordRequest(path + "/permissions/" + guildId, "PUT", {
+      type: 0,
+      allow: String((BigInt(everyone?.allow ?? 0) | read) & ~send),
+      deny: String((BigInt(everyone?.deny ?? 0) | send) & ~read),
+    }, 1000);
+  }
+
   async discordRequest(path,method="GET",payload,timeout){
     const attempts=timeout?1:4;
     for(let attempt=0;attempt<attempts;attempt++){
@@ -702,7 +810,8 @@ export class Bot extends DurableObject {
     const path="channels/"+channel+"/messages";
     const state=await this.ctx.storage.get("state");
     const active=Object.values(state?.games??{}).filter(g=>ongoing(g)&&g.channel===channel);
-    const protectedCard=m=>active.some(g=>m.id===g.message||m.components?.some(row=>row.components?.some(c=>c.custom_id?.startsWith(g.id+":"))));
+    const protectedCard=m=>m.components?.some(row=>row.components?.some(c=>c.custom_id?.startsWith("fila:")))||
+      active.some(g=>m.id===g.message||m.components?.some(row=>row.components?.some(c=>c.custom_id?.startsWith(g.id+":"))));
     const recentLimit=BigInt(Date.now()-14*86400000+60000-1420070400000)<<22n;
     while(true){
       const page=await (await this.discordRequest(path+"?limit=100&before="+before)).json();
@@ -742,8 +851,11 @@ export class Bot extends DurableObject {
   }
   async scheduleTurns(s){
     const deadlines=Object.values(s.games).flatMap(g=>[
-      ...(hasTurn(g)?[g.deadline]:[]),...(g.refreshAt?[g.refreshAt]:[]),
+      ...(hasTurn(g)&&!g.publishAt?[g.deadline]:[]),...(g.refreshAt&&g.message?[g.refreshAt]:[]),
+      ...(g.publishAt?[g.publishAt]:[]),
     ]);
+    for (const queue of Object.values(s.permanentQueues ?? {}))
+      if (queue.message && queue.refreshAt) deadlines.push(queue.refreshAt);
     if(deadlines.length)await this.ctx.storage.setAlarm(Math.min(...deadlines));
   }
   async alarm(){
@@ -752,7 +864,31 @@ export class Bot extends DurableObject {
       if(!s)return;
       const now=Date.now();
       const pending=[];
+      for (const [size, queue] of Object.entries(s.permanentQueues ?? {})) {
+        if (!queue.message || !queue.refreshAt || queue.refreshAt > now) continue;
+        try {
+          await this.discordRequest(`channels/${queue.channel}/messages/${queue.message}`, "PATCH",
+            queuePanel(Number(size), queue), 1500);
+          delete queue.refreshAt;
+        } catch (error) {
+          if (error.status === 404 || error.status === 403) delete queue.refreshAt;
+          else queue.refreshAt = now + Math.max(5000, (Number(error.retryAfter) || 0) * 1000);
+        }
+      }
       for(const g of Object.values(s.games)){
+        if (g.publishAt) {
+          if (g.publishAt > now) continue;
+          try {
+            g.deadline = Date.now() + 30000;
+            const response = await this.discordRequest(`channels/${g.channel}/messages`, "POST",
+              { ...card(g,this.env), nonce: g.id, enforce_nonce: true }, 1500);
+            g.message = (await response.json()).id;
+            delete g.publishAt;
+          } catch (error) {
+            g.publishAt = now + Math.max(5000, (Number(error.retryAfter) || 0) * 1000);
+          }
+          continue;
+        }
         const expired=hasTurn(g)&&g.deadline<=now;
         if(expired)advance(g);
         if(!g.message||!this.env.DISCORD_TOKEN||(!expired&&!(g.refreshAt&&g.refreshAt<=now)))continue;
