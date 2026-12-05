@@ -119,12 +119,18 @@ function finishPendingDrafts(state){
   }
   return changed;
 }
-function startLobby(g,env){
+function configuredMapPool(size,env){
   let maps;
   try {
-    maps=env.MAP_POOL?JSON.parse(env.MAP_POOL):[...(g.size===5?pool5v5:g.size===3?pool3v3:g.size===2?pool2v2:pool)];
-  } catch { return false; }
-  if(!Array.isArray(maps)||maps.length<2||maps.length>25||new Set(maps).size!==maps.length||maps.some(m=>typeof m!=="string"||!/^(de|cs)_[a-z0-9_]+$/.test(m)))return false;
+    maps=env.MAP_POOL?JSON.parse(env.MAP_POOL):[...(size===5?pool5v5:size===3?pool3v3:size===2?pool2v2:pool)];
+  } catch { return null; }
+  if(!Array.isArray(maps)||maps.length<2||maps.length>25||new Set(maps).size!==maps.length||maps.some(m=>typeof m!=="string"||!/^(de|cs)_[a-z0-9_]+$/.test(m)))return null;
+  return maps;
+}
+function startLobby(g,env){
+  const maps = configuredMapPool(g.size,env);
+  if (!maps) return false;
+  g.originalMapPool = maps;
   g.maps=maps;
   g.teamSize=g.players.length/2;
   if(g.teamSize===1){g.teams=g.players.map(p=>[p]);veto(g);}
@@ -386,11 +392,14 @@ export class Bot extends DurableObject {
           const user = String(i.user ?? "");
           const match = user && queueOrder(s).find(game => game.size === size &&
             game.stage !== "open" && game.players?.includes(user));
-          return Response.json({mode:size,players,queue:{configured:!!queue,count:entries.length,players:entries,
+          return Response.json({mode:size,players,mapPool:configuredMapPool(size,this.env),queue:{configured:!!queue,count:entries.length,players:entries,
             position:user?entries.findIndex(entry=>entry.id===user)+1:0},
             ...(user && { steamLinked: validSteamId(s.steam?.[user]) }),
             ...(match && { match: { number: match.number, stage: match.stage,
               map: ["assigned", "live"].includes(match.stage) ? match.maps?.[0] : undefined,
+              mapPool: match.originalMapPool,
+              remainingMaps: match.stage === "veto" ? match.maps : undefined,
+              vetoTeam: match.stage === "veto" ? match.turn + 1 : undefined,
               url: match.message && this.env.DISCORD_GUILD_ID
                 ? `https://discord.com/channels/${this.env.DISCORD_GUILD_ID}/${match.channel}/${match.message}`
                 : null } }),

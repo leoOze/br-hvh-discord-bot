@@ -109,7 +109,8 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  },ratings:{2:{old:{elo:2500,wins:30,losses:0}}},permanentQueues:{2:{channel:"game",panel:"setup",message:"panel",entries:[],waitSamples:[]}}};
  const ctx={storage:{get:async()=>structuredClone(current),put:async(_,value)=>{current=structuredClone(value)},setAlarm:async()=>{}},
    blockConcurrencyWhile:callback=>callback(),waitUntil:()=>{}};
- const bot=new Bot(ctx,{DISCORD_GUILD_ID:"guild",DISCORD_TOKEN:"test"});
+ const overrideMaps=["de_dust2","de_poseidon","de_eldorado"];
+ const bot=new Bot(ctx,{DISCORD_GUILD_ID:"guild",DISCORD_TOKEN:"test",MAP_POOL:JSON.stringify(overrideMaps)});
  bot.discordRequest=async path => {
    if(path.endsWith("999")) throw Object.assign(new Error("Unknown Member"),{status:404});
    return Response.json({pending:path.endsWith("998")});
@@ -131,9 +132,43 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  const second=await site({action:"queue-change",change:"pull",mode:2,user:"123456789012345304",name:"Jogador D"});
  assert.equal(second.searching,false);
  assert.equal(second.match,1);
+ const members=Object.keys(current.steam);
+ const readSite=()=>site({action:"site-state",mode:2,user:members[0]});
+ const matchRequest=body=>bot.fetch(new Request("https://local/bridge",{method:"POST",body:JSON.stringify(body)}));
+ const click=async(user,action,step=current.games["queue-1"].step)=>
+   (await bot.fetch(new Request("https://local/",{method:"POST",body:JSON.stringify({
+     type:3,id:"interaction",guild_id:"guild",channel_id:"game",message:{id:"match-card"},
+     member:{user:{id:user,username:user},permissions:"0"},data:{custom_id:`queue-1:${step}:${action}`}
+   })}))).json();
+ current.games["queue-1"].message="match-card";
+ delete current.games["queue-1"].publishAt;
+ assert.deepEqual((await readSite()).mapPool,overrideMaps);
+ assert.equal((await readSite()).match.stage,"vote");
+ for (const user of members) await click(user,`vote:${user===members[0]?members[1]:members[0]}`);
+ let game=current.games["queue-1"];
+ await click(game.teams[game.order[0]][0],`draft:${game.left[0]}`);
+ game=current.games["queue-1"];
+ assert.equal(game.stage,"veto");
+ assert.deepEqual((await readSite()).match.remainingMaps,overrideMaps);
+ assert.equal(await (await matchRequest({})).json(),null);
+ const staleStep=game.step;
+ assert.match((await click(game.teams[1-game.turn][0],"veto:de_dust2")).data.content,/disponível/);
+ await click(game.teams[game.turn][0],"veto:de_dust2");
+ game=current.games["queue-1"];
+ await click(game.teams[game.turn][0],"veto:de_poseidon",staleStep);
+ assert.deepEqual((await readSite()).match.remainingMaps,["de_poseidon","de_eldorado"]);
+ await click(game.teams[game.turn][0],"veto:de_poseidon");
+ assert.equal((await readSite()).match.map,"de_eldorado");
+ const finalMatch=await (await matchRequest({})).json();
+ assert.deepEqual(finalMatch.maplist,["de_eldorado"]);
+ assert.equal(finalMatch.skip_veto,true);
+ assert.equal(finalMatch.wingman,true);
+ assert.equal((await matchRequest({ready:1,map:"de_poseidon"})).status,409);
+ assert.equal((await matchRequest({ready:1,map:"de_eldorado"})).status,204);
+ assert.equal((await readSite()).match.stage,"live");
  assert.equal(current.ratings[2].old.elo,2500);
- assert.equal(current.leagueRatings,undefined);
- console.log("API do site compartilha a fila do Discord, forma o time e não importa o ranking legado OK");
+ assert.deepEqual(current.leagueRatings?.[2] ?? {}, {});
+ console.log("Fila do site, voto, draft, veto alternado e mapa confirmado pela ponte OK");
 }
 
 globalThis.fetch=async url=>Response.json(url.endsWith("/roles")
