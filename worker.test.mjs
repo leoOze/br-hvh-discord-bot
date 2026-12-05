@@ -14,7 +14,7 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  const steam = Object.fromEntries(players.map((user, index) => [user, String(76561200000000001n + BigInt(index))]));
  let current = {counter:1, steam, games:{first:{id:"first",number:1,channel:"game",
    size:5,stage:"live",players:players.slice(0,10),
-   teams:[players.slice(0,5),players.slice(5,10)],maps:["de_mirage"]}}};
+   teams:[players.slice(0,5),players.slice(5,10)],names:Object.fromEntries(players.map(id=>[id,id])),maps:["de_mirage"]}}};
  const ctx = {
    storage:{get:async()=>structuredClone(current),put:async(_,value)=>{current=structuredClone(value)},setAlarm:async()=>{}},
    blockConcurrencyWhile: callback=>callback(), waitUntil:()=>{},
@@ -51,20 +51,24 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  assert.match(firstDescription, /`1 buscando` · \*\*9 vagas livres\*\*/);
  assert.match(firstDescription, /01\.  16\n02\.  ────────[\s\S]*10\.  ────────/);
  await send({custom_id:"fila:5:sair:setup"},"16");
- for (const user of players.slice(10).concat(players.slice(0,5))) {
+ const nextPlayers = players.slice(10).concat(players.slice(0,5));
+ for (const user of nextPlayers.slice(0,-1)) {
    const joined = await enter(user);
    assert.equal(joined.data.flags,64);
    assert.match(joined.data.content,/Buscando há/);
  }
- assert.match((await send({custom_id:"fila:5:status:setup"},"11")).data.content,/10 buscando/);
- await enter("11");
- assert.equal(current.permanentQueues[5].entries.length,10);
- assert.equal(Object.keys(current.games).length,1);
+ assert.match((await send({custom_id:"fila:5:status:setup"},"11")).data.content,/9 buscando/);
+ assert.match((await enter(nextPlayers.at(-1))).data.content,/Partida encontrada/);
+ assert.equal(current.permanentQueues[5].entries.length,0);
+ assert.equal(current.games["queue-2"].queuePosition,2);
+ assert.deepEqual(current.games["queue-2"].players,nextPlayers);
  await bot.alarm();
  const queueUpdate=permissionWrites.filter(write=>write.path.includes("messages/panel")).at(-1);
- assert.match(queueUpdate.payload.embeds[0].description,/`10 buscando` · \*\*0 vagas livres\*\*/);
- for(const user of players.slice(10)) assert.ok(queueUpdate.payload.embeds[0].description.includes(`.  ${user}\n`));
+ assert.match(queueUpdate.payload.embeds[0].description,/`0 buscando` · \*\*10 vagas livres\*\*/);
  assert.doesNotMatch(queueUpdate.payload.embeds[0].description,/@everyone/);
+ assert.equal(current.games["queue-2"].message,"match-card");
+ const before=await bot.fetch(new Request("https://local/bridge",{method:"POST",body:"{}"}));
+ assert.equal((await before.json()).matchid,1);
  const result = await bot.fetch(new Request("https://local/bridge",{method:"POST",
    body:JSON.stringify({result:{matchid:1,map:"de_mirage",blue:13,red:7}})}));
  assert.equal(result.status,204);
@@ -75,7 +79,7 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  await bot.alarm();
  assert.equal(current.games["queue-2"].message,"match-card");
  assert.equal(current.games["queue-2"].publishAt,undefined);
- console.log("Fila permanente preserva a prioridade, valida SteamID64 e inicia votação após o resultado OK");
+ console.log("Fila permanente fecha com dez, inclusive jogadores da rodada anterior, e mantém o servidor na partida atual OK");
 }
 
 {
@@ -358,7 +362,7 @@ let retryAlarm;
 const retryBot=new Bot({
  storage:{get:async()=>structuredClone(retryState),put:async(_,state)=>{retryState=structuredClone(state)},setAlarm:async at=>{retryAlarm=at}},
  blockConcurrencyWhile:fn=>fn(),
-},{DISCORD_TOKEN:"test",CS2_PASSWORD:"teste"});
+},{DISCORD_TOKEN:"test",CS2_PASSWORD:"teste",CS2_ADDRESS:"example.test:27115"});
 const patches=[];
 globalThis.fetch=async (url,{method,headers,body})=>{
  assert.match(url,/channels\/c\/messages\/m$/);

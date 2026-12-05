@@ -199,18 +199,18 @@ function queueSearchStatus(size, queue, user) {
 }
 
 function formQueuedMatch(state, env) {
-  if (queueOrder(state).some(game => game.stage !== "live")) return;
-  const busy = new Set(queueOrder(state).flatMap(game => game.players));
+  const games = queueOrder(state);
+  // Reserve at most one lobby behind the match that currently owns the CS2 server.
+  if (games.length && (games.length >= 2 || !serverGame(state))) return false;
   const candidates = permanentModes.flatMap(size => {
     const queue = state.permanentQueues?.[size];
     if (!queue) return [];
-    const players = queue.entries.filter(entry => !busy.has(entry.user) &&
-      validSteamId(state.steam[entry.user])).slice(0, size * 2);
+    const players = queue.entries.filter(entry => validSteamId(state.steam?.[entry.user])).slice(0, size * 2);
     return players.length === size * 2 ? [{ size, queue, players }] : [];
   });
   candidates.sort((a, b) => a.players.at(-1).sequence - b.players.at(-1).sequence);
   const next = candidates[0];
-  if (!next) return;
+  if (!next) return false;
   const number = state.counter + 1;
   const game = {
     id: `queue-${number}`, number, host: null, channel: next.queue.channel,
@@ -218,7 +218,7 @@ function formQueuedMatch(state, env) {
     names: Object.fromEntries(next.players.map(entry => [entry.user, entry.name])),
     votes: {}, stage: "open", step: 0,
   };
-  if (!startLobby(game, env)) return;
+  if (!startLobby(game, env)) return false;
   state.counter = number;
   game.publishAt = Date.now();
   state.games[game.id] = game;
@@ -229,6 +229,7 @@ function formQueuedMatch(state, env) {
   next.queue.waitSamples = [...(next.queue.waitSamples ?? []), ...waits].slice(-40);
   next.queue.entries = next.queue.entries.filter(entry => !selected.has(entry.user));
   next.queue.refreshAt = Date.now();
+  return true;
 }
 function card(g,env){
   const id=action=>g.id+":"+g.step+":"+action;
@@ -381,9 +382,10 @@ export class Bot extends DurableObject {
         queue.refreshAt = Date.now();
         panelsChanged = true;
       }
+      const formedMatch = siteRequest && i.action === "site-state" && formQueuedMatch(s,this.env);
       const queueChanged = syncQueue(s);
       const connectionChanged = refreshConnectionCard(s,this.env);
-      if(queueChanged||draftsChanged||panelsChanged||connectionChanged){
+      if(queueChanged||draftsChanged||panelsChanged||connectionChanged||formedMatch){
         await this.ctx.storage.put("state",s);
         await this.scheduleTurns(s);
       }
@@ -911,12 +913,13 @@ export class Bot extends DurableObject {
       current.bridgePlayers=[...requested];
       const rosterChanged=useConnectedAccounts(current,requested);
       const draftChanged=finishPendingDrafts(current);
+      const formedMatch=formQueuedMatch(current,this.env);
       const queueChanged=syncQueue(current);
       const connectionChanged=refreshConnectionCard(current,this.env);
       for(const [steam,move] of Object.entries(current.teamMoves??{}))
         if(move.expires_at<=Date.now())delete current.teamMoves[steam];
       await this.ctx.storage.put("state",current);
-      if(rosterChanged||draftChanged||queueChanged||connectionChanged)await this.scheduleTurns(current);
+      if(rosterChanged||draftChanged||queueChanged||connectionChanged||formedMatch)await this.scheduleTurns(current);
       const games=Object.values(current.games);
       const game=serverGame(current);
       const admins=grants.flat().filter(g=>g&&steamIds(current,g.discord).includes(g.steam)).map(g=>g.steam);
