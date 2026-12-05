@@ -311,7 +311,7 @@ const hostChannels = env => new Set(JSON.parse(env.HOST_CHANNELS || '[]'));
 
 function resultCard(g){
   return {allowed_mentions:{parse:[]},embeds:[{
-    title:matchMode(g)+" · "+g.maps[0]+" · "+g.score,
+    title:matchMode(g)+" · #"+g.number+" · "+g.maps[0]+" · "+g.score,
     fields:g.results.map((team,n)=>({
       name:"Time "+(n===0?"A":"B")+" · "+(n===g.winner?"Vitória":"Derrota"),
       value:team.map(({id,before,after})=>tag(id)+" · "+before+" → "+after+
@@ -347,6 +347,7 @@ function finishResult(state,g,blue,red){
   g.score=blue+" × "+red;
   g.leagueRated=true;
   g.stage="done";
+  g.resultPublishAt=Date.now();
 }
 
 export class Bot extends DurableObject {
@@ -525,7 +526,7 @@ export class Bot extends DurableObject {
         if(i.result!==undefined){
           const {matchid,map,blue,red}=i.result??{};
           const finished=games.find(g=>g.number===matchid&&g.maps?.[0]===map);
-          if(!finished||!validScore(blue,red))return new Response(null,{status:409});
+          if(!finished||!validScore(blue,red))return Response.json({error:"Partida, mapa ou placar inválido."},{status:409});
           if(finished.stage==="done")return new Response(null,{status:204});
           if(finished.stage!=="live")return new Response(null,{status:409});
           finishResult(s,finished,blue,red);
@@ -534,7 +535,8 @@ export class Bot extends DurableObject {
           await this.ctx.storage.put("state",s);
           await this.scheduleTurns(s);
           const cutoff=(BigInt(Date.now()-1420070400000)<<22n).toString();
-          this.ctx.waitUntil(this.update(finished,true,cutoff));
+          if(hostChannels(this.env).has(finished.channel))
+            this.ctx.waitUntil(this.cleanHost(finished.channel,cutoff,finished.message).catch(error=>console.error(error.message)));
           this.ctx.waitUntil(this.moveTeams(finished,true));
           return new Response(null,{status:204});
         }
@@ -840,7 +842,9 @@ export class Bot extends DurableObject {
           } else g.stage="closed";
           delete g.refreshAt;
           await persist();
-          this.ctx.waitUntil(this.update(g,command==="resultado",i.id));
+          if(command!=="resultado")this.ctx.waitUntil(this.update(g));
+          else if(hostChannels(this.env).has(g.channel))
+            this.ctx.waitUntil(this.cleanHost(g.channel,i.id,g.message).catch(error=>console.error(error.message)));
           this.ctx.waitUntil(this.moveTeams(g,command!=="liberar"));
           return answer(command==="resultado"?"Placar e Elo registrados.":command==="cancelar"?"Lobby encerrado.":"Partida liberada. Use Conectar no card.");
       }
@@ -1005,12 +1009,12 @@ export class Bot extends DurableObject {
     }
     throw new Error("Discord rate limit");
   }
-  async cleanHost(channel,before){
+  async cleanHost(channel,before,preserveMessage){
     if(!hostChannels(this.env).has(channel)||!this.env.DISCORD_TOKEN||!/^\d+$/.test(before))return;
     const path="channels/"+channel+"/messages";
     const state=await this.ctx.storage.get("state");
     const active=Object.values(state?.games??{}).filter(g=>ongoing(g)&&g.channel===channel);
-    const protectedCard=m=>m.components?.some(row=>row.components?.some(c=>c.custom_id?.startsWith("fila:")))||
+    const protectedCard=m=>m.id===preserveMessage||m.components?.some(row=>row.components?.some(c=>c.custom_id?.startsWith("fila:")))||
       active.some(g=>m.id===g.message||m.components?.some(row=>row.components?.some(c=>c.custom_id?.startsWith(g.id+":"))));
     const recentLimit=BigInt(Date.now()-14*86400000+60000-1420070400000)<<22n;
     while(true){
@@ -1025,22 +1029,32 @@ export class Bot extends DurableObject {
       before=page.at(-1).id;
     }
   }
-  async update(g, history=false, cutoff){
-    if(!this.env.DISCORD_TOKEN)return;
-    if(history&&g.results){
-      const summary=resultCard(g);
-      const historyChannel=historyChannels(this.env)[g.size];
-      if(historyChannel){
-        try { await this.discordRequest("channels/"+historyChannel+"/messages","POST",summary); }
-        catch(error){ console.error(error); }
+  async publishResult(g) {
+    const summary = { ...resultCard(g), components: [] };
+    if (!g.resultHostSent) {
+      let updated = false;
+      if (g.message) {
+        try {
+          await this.discordRequest(`channels/${g.channel}/messages/${g.message}`, "PATCH", summary, 2000);
+          updated = true;
+        } catch (error) {
+          if (error.status !== 404) throw error;
+        }
       }
-      if(hostChannels(this.env).has(g.channel)){
-        try { await this.cleanHost(g.channel,cutoff); }
-        catch(error){ console.error(error); }
-        await this.discordRequest("channels/"+g.channel+"/messages","POST",summary);
-        return;
-      }
+      if (!updated) await this.discordRequest(`channels/${g.channel}/messages`, "POST",
+        { ...summary, nonce: `result-${g.number}`, enforce_nonce: true }, 2000);
+      g.resultHostSent = true;
     }
+    const history = historyChannels(this.env)[g.size];
+    if (history && history !== g.channel && !g.resultHistorySent) {
+      await this.discordRequest(`channels/${history}/messages`, "POST",
+        { ...summary, nonce: `history-${g.number}`, enforce_nonce: true }, 2000);
+      g.resultHistorySent = true;
+    }
+    delete g.resultPublishAt;
+  }
+  async update(g){
+    if(!this.env.DISCORD_TOKEN)return;
     if(g.message){
       const terminal=["closed","done"].includes(g.stage);
       try {
@@ -1052,7 +1066,7 @@ export class Bot extends DurableObject {
   async scheduleTurns(s){
     const deadlines=Object.values(s.games).flatMap(g=>[
       ...(hasTurn(g)&&!g.publishAt?[g.deadline]:[]),...(g.refreshAt&&g.message?[g.refreshAt]:[]),
-      ...(g.publishAt?[g.publishAt]:[]),
+      ...(g.publishAt?[g.publishAt]:[]),...(this.env.DISCORD_TOKEN&&g.resultPublishAt?[g.resultPublishAt]:[]),
     ]);
     for (const queue of Object.values(s.permanentQueues ?? {}))
       if (queue.message && queue.refreshAt) deadlines.push(queue.refreshAt);
@@ -1080,6 +1094,17 @@ export class Bot extends DurableObject {
         }
       }
       for(const g of Object.values(s.games)){
+        if (g.stage === "done" && g.resultPublishAt && g.resultPublishAt <= now && this.env.DISCORD_TOKEN) {
+          try { await this.publishResult(g); }
+          catch (error) {
+            console.error("Placar Discord", g.number, error.message);
+            g.resultPublishAttempts = (g.resultPublishAttempts ?? 0) + 1;
+            const permanent = [400, 401, 403, 404].includes(error.status);
+            if (permanent || g.resultPublishAttempts >= 6) delete g.resultPublishAt;
+            else g.resultPublishAt = Date.now() + Math.max(5000, (Number(error.retryAfter) || 0) * 1000);
+          }
+          continue;
+        }
         if (g.publishAt) {
           if (g.publishAt > now) continue;
           try {

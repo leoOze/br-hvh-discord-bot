@@ -803,3 +803,29 @@ await new Bot({storage:{get:async()=>protectedState}},{DISCORD_TOKEN:"test"}).cl
 assert.deepEqual(deleted.sort(),[ordinary,finishedCard].sort());
 assert.ok(!deleted.includes(activeCard)&&!deleted.includes(waitingCard));
 console.log("Limpeza do canal preserva cards ativos e em espera, inclusive antes do primeiro join OK");
+
+{
+ const game={id:"queue-60",number:60,size:5,stage:"done",channel:"host",message:"missing",
+   maps:["cs_office"],score:"5 × 13",winner:1,results:[
+     [{id:"1",before:1000,after:984}],[{id:"2",before:1000,after:1016}],
+   ],resultPublishAt:Date.now()-1};
+ let stored={games:{[game.id]:game}};
+ const bot=new Bot({storage:{get:async()=>structuredClone(stored),put:async(_,value)=>{stored=structuredClone(value)},setAlarm:async()=>{}},
+   blockConcurrencyWhile:callback=>callback()},{DISCORD_TOKEN:"test",HISTORY_CHANNELS:'{"5":"history"}'});
+ let historyAttempts=0;
+ const published=[];
+ bot.discordRequest=async(path,method,body)=>{
+   if(method==="PATCH")throw Object.assign(new Error("Unknown Message"),{status:404});
+   if(path==="channels/history/messages"&&++historyAttempts===1)throw Object.assign(new Error("Unavailable"),{status:503});
+   published.push([path,body]);
+   return Response.json({});
+ };
+ await bot.alarm();
+ assert.equal(stored.games[game.id].resultHostSent,true);
+ assert.equal(stored.games[game.id].resultHistorySent,undefined);
+ stored.games[game.id].resultPublishAt=Date.now()-1;
+ await bot.alarm();
+ assert.deepEqual(published.map(([path])=>path),["channels/host/messages","channels/history/messages"]);
+ assert.match(published[0][1].embeds[0].title,/#60 · cs_office · 5 × 13/);
+ assert.equal(stored.games[game.id].resultPublishAt,undefined);
+}
