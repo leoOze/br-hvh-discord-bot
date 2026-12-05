@@ -21,12 +21,12 @@ React apresenta as telas. Um Worker valida sessões e pedidos. O bot atual usa D
 
 ## Próximos passos
 
-1. Implementar primeiro no Discord os painéis permanentes de 1v1, 2v2 e 5v5. A fila por ordem de chegada cria a partida assim que houver jogadores elegíveis suficientes, sem exigir cargo Host ou /lobby. Preservar a prioridade de quem já espera e o vínculo SteamID64.
-2. Organizar os canais dedicados à fila. Para @everyone, permitir visualização e leitura do histórico e negar envio de mensagens. Manter acesso aos botões e garantir que o bot consiga publicar e editar painéis. Validar permissões efetivas com um membro comum.
-3. Ao formar a partida, separar imediatamente o grupo da fila seguinte. Em modos de equipe, iniciar a votação de capitães, depois a escolha dos times e o veto de mapas. No 1v1, cada jogador representa seu próprio lado e segue direto ao veto. Voto no próprio nome é rejeitado e votos antigos em si mesmo não contam.
-4. Validar os três modos no Discord e no CS2 antes de retomar a integração do site. Ver a [especificação da fila](https://github.com/leoOze/br-hvh-site/blob/main/docs/PROXIMA-ENTREGA.md).
+1. **Concluído no Discord:** painéis permanentes de 1v1, 2v2 e 5v5 publicados nos canais próprios. Cada painel mostra a fila e tem botões para entrar, sair e consultar **Minha busca**. A consulta e a confirmação de entrada são privadas e mostram o tempo decorrido; quando disponíveis, também incluem uma média recente de espera.
+2. **Concluído no Worker:** fila persistente pela ordem de entrada, criação automática de partidas elegíveis e permissões dos canais configuradas para @everyone visualizar e ler o histórico sem enviar mensagens. Não é preciso executar `/lobby` para reabrir uma fila.
+3. **Concluído no código:** ao formar a partida, separar o grupo seguinte. Em modos de equipe, votação de capitães, escolha dos times e veto; no 1v1, seguir ao veto. Voto no próprio nome é rejeitado e votos antigos em si mesmo não contam.
+4. **Pendente:** testar cliques com membros comuns e concluir partidas reais nos três modos no CS2. A integração do site ainda não existe; ligar o site ao mesmo estado depois dessas validações. Ver a [especificação da fila](https://github.com/leoOze/br-hvh-site/blob/main/docs/PROXIMA-ENTREGA.md).
 
-O código inclui a fila permanente, a rejeição de voto no próprio nome e a configuração de permissões pelo comando administrativo. Testes locais exercitam a rotação de quinze jogadores e a abertura da votação no 5v5. A ativação no Discord e a validação com o CS2 ainda estão pendentes.
+Em 5 de dezembro de 2026, o Worker de produção `premiere-discord-bot` foi publicado com a busca privada e os painéis. O endpoint temporário de configuração foi removido na publicação final. Testes locais cobrem a fila, prioridade e abertura da votação; eles não substituem a confirmação com contas reais nem uma partida completa no servidor CS2.
 
 Quando mais de um modo estiver pronto, a prioridade entre modos segue a ordem em que chegou o último jogador necessário. Um jogador pode entrar em mais de uma fila, mas fica inelegível para outra escalação enquanto estiver em uma partida.
 
@@ -37,3 +37,5 @@ Código público não significa serviço novo instalado. Nenhum deploy de produ�
 ## Roadmap adicional
 
 Cadastro de clãs e campeonatos entre clãs são uma fase futura solicitada. Regras de gestão de membros e competição ainda não definidas; não implementar no primeiro ciclo.
+
+O usuário também pretende publicar minitutoriais no YouTube ensinando como jogar cada mapa. Vai estudar partidas de jogadores estrangeiros e produzir vídeos explicativos. Duração, ordem dos mapas e calendário ainda serão definidos; é conteúdo da comunidade, não uma função do bot.

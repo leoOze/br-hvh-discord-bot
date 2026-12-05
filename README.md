@@ -50,7 +50,7 @@ Testes locais usam IDs sintéticos e chamadas Discord simuladas. Cobrem fluxo ma
 
 Após publicar o Worker, registre `painel-fila` com `node register.mjs painel-fila`. Um administrador roda `/painel-fila` no canal de texto dedicado a cada modo. O comando mantém as demais permissões de @everyone e configura visualização, histórico e bloqueio de envio. O bot precisa conseguir gerenciar as permissões do canal e publicar mensagens após a mudança. Verifique também as permissões adicionais de cargos e do próprio bot.
 
-Os jogadores usam **Entrar na fila** e **Sair da fila**. A ordem persiste. A partida recebe seu próprio card de votação e veto. O painel permanece disponível durante o jogo. Rodar o comando novamente no mesmo canal substitui os botões antigos sem perder a fila.
+Os jogadores usam **Entrar na fila**, **Sair da fila** e **Minha busca**. Entrada e saída atualizam o total público; a interação também responde em privado. **Minha busca** mostra o tempo decorrido e, quando já houver amostras, a média recente. A ordem persiste. A partida recebe seu próprio card de votação e veto. O painel permanece disponível durante o jogo. Rodar o comando novamente no mesmo canal substitui os botões antigos sem perder a fila.
 
 ## Ranking novo
 

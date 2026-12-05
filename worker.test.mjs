@@ -43,7 +43,12 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  assert.equal(BigInt(permissionWrites[0].payload.deny) & 2048n, 2048n);
  const enter = user => send({custom_id:"fila:5:entrar:setup"},user);
  assert.match((await enter("999")).data.content,/SteamID64/);
- for (const user of players.slice(10).concat(players.slice(0,5))) await enter(user);
+ for (const user of players.slice(10).concat(players.slice(0,5))) {
+   const joined = await enter(user);
+   assert.equal(joined.data.flags,64);
+   assert.match(joined.data.content,/Buscando há/);
+ }
+ assert.match((await send({custom_id:"fila:5:status:setup"},"11")).data.content,/10 buscando/);
  await enter("11");
  assert.equal(current.permanentQueues[5].entries.length,10);
  assert.equal(Object.keys(current.games).length,1);

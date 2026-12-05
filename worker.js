@@ -146,9 +146,22 @@ function queuePanel(size, queue) {
     components: [{ type: 1, components: [
       { type: 2, style: 3, label: "Entrar na fila", custom_id: `fila:${size}:entrar:${queue.panel}` },
       { type: 2, style: 2, label: "Sair da fila", custom_id: `fila:${size}:sair:${queue.panel}` },
+      { type: 2, style: 2, label: "Minha busca", custom_id: `fila:${size}:status:${queue.panel}` },
     ] }],
     allowed_mentions: { parse: [] },
   };
+}
+
+function queueSearchStatus(size, queue, user) {
+  const entry = queue.entries.find(item => item.user === user);
+  const summary = `${size}v${size} · ${queue.entries.length} buscando.`;
+  if (!entry) return answer(`Você está fora desta fila. ${summary}`);
+  const elapsed = Math.max(0, Math.floor((Date.now() - (entry.joinedAt ?? Date.now())) / 1000));
+  const time = elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}min ${elapsed % 60}s`;
+  const average = queue.waitSamples?.length
+    ? ` Média recente: ${Math.round(queue.waitSamples.reduce((total, sample) => total + sample, 0) / queue.waitSamples.length)}s.`
+    : "";
+  return answer(`Buscando há ${time}. ${summary}${average}`);
 }
 
 function formQueuedMatch(state, env) {
@@ -176,6 +189,10 @@ function formQueuedMatch(state, env) {
   game.publishAt = Date.now();
   state.games[game.id] = game;
   const selected = new Set(game.players);
+  const finishedAt = Date.now();
+  const waits = next.players.filter(entry => Number.isFinite(entry.joinedAt))
+    .map(entry => Math.max(0, (finishedAt - entry.joinedAt) / 1000));
+  next.queue.waitSamples = [...(next.queue.waitSamples ?? []), ...waits].slice(-40);
   next.queue.entries = next.queue.entries.filter(entry => !selected.has(entry.user));
   next.queue.refreshAt = Date.now();
 }
@@ -402,7 +419,8 @@ export class Bot extends DurableObject {
           return answer(error instanceof Error && error.message === "Canal inválido." ? error.message :
             "Não consegui configurar o canal. Confira se o bot tem permissão para gerenciar canais e permissões.");
         }
-        const queue = queues[size] = { channel: i.channel_id, panel: i.id, entries: existing?.entries ?? [] };
+        const queue = queues[size] = { channel: i.channel_id, panel: i.id,
+          entries: existing?.entries ?? [], waitSamples: existing?.waitSamples ?? [] };
         await persist();
         return Response.json({ type: 4, data: queuePanel(size, queue) });
       }
@@ -412,21 +430,29 @@ export class Bot extends DurableObject {
         if (!queue || queue.panel !== value || queue.channel !== i.channel_id || !i.message?.id ||
             (queue.message && queue.message !== i.message.id))
           return answer("Painel de fila inválido.");
+        if (action === "status") return queueSearchStatus(size, queue, user);
         if (action === "entrar") {
           if (!validSteamId(s.steam[user])) return answer("Vincule seu SteamID64 com /steam.");
           if (!queue.entries.some(entry => entry.user === user)) {
             s.queueSequence = (s.queueSequence ?? 0) + 1;
             queue.entries.push({
-              user, sequence: s.queueSequence,
+              user, sequence: s.queueSequence, joinedAt: Date.now(),
               name: i.member.nick || i.member.user.global_name || i.member.user.username,
             });
+          } else {
+            const entry = queue.entries.find(item => item.user === user);
+            entry.joinedAt ??= Date.now();
           }
         } else if (action === "sair") {
           queue.entries = queue.entries.filter(entry => entry.user !== user);
         } else return answer("Ação indisponível.");
         queue.message = i.message.id;
+        queue.refreshAt = Date.now();
         await persist();
-        return Response.json({ type: 7, data: queuePanel(size, queue) });
+        if (action === "sair") return answer(`Você saiu da fila ${size}v${size}.`);
+        if (!queue.entries.some(entry => entry.user === user))
+          return answer("Partida encontrada. Veja o card da partida neste canal.");
+        return queueSearchStatus(size, queue, user);
       }
       if(target&&i.type===3){
         const clicked=s.games[target];
