@@ -47,7 +47,9 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  assert.match((await enter("16")).data.content,/Buscando há/);
  await bot.alarm();
  const firstQueueUpdate=permissionWrites.find(write=>write.path.includes("messages/panel"));
- assert.match(firstQueueUpdate.payload.embeds[0].description,/\*\*Quem está buscando:\*\*[\s\S]*• 16/);
+ const firstDescription = firstQueueUpdate.payload.embeds[0].description;
+ assert.match(firstDescription, /`1 buscando` · \*\*9 vagas livres\*\*/);
+ assert.match(firstDescription, /01\.  16\n02\.  ────────[\s\S]*10\.  ────────/);
  await send({custom_id:"fila:5:sair:setup"},"16");
  for (const user of players.slice(10).concat(players.slice(0,5))) {
    const joined = await enter(user);
@@ -60,8 +62,8 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  assert.equal(Object.keys(current.games).length,1);
  await bot.alarm();
  const queueUpdate=permissionWrites.filter(write=>write.path.includes("messages/panel")).at(-1);
- assert.match(queueUpdate.payload.embeds[0].description,/\*\*Quem está buscando:\*\*/);
- for(const user of players.slice(10)) assert.ok(queueUpdate.payload.embeds[0].description.includes(`• ${user}`));
+ assert.match(queueUpdate.payload.embeds[0].description,/`10 buscando` · \*\*0 vagas livres\*\*/);
+ for(const user of players.slice(10)) assert.ok(queueUpdate.payload.embeds[0].description.includes(`.  ${user}\n`));
  assert.doesNotMatch(queueUpdate.payload.embeds[0].description,/@everyone/);
  const result = await bot.fetch(new Request("https://local/bridge",{method:"POST",
    body:JSON.stringify({result:{matchid:1,map:"de_mirage",blue:13,red:7}})}));

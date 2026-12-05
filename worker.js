@@ -135,24 +135,32 @@ function startLobby(g,env){
 
 const permanentModes = [1, 2, 5];
 
+const queuePanelVersion = 2;
+
 function queuePanel(size, queue) {
   const count = queue.entries.length;
+  const capacity = size * 2;
+  const vacancies = Math.max(0, capacity - count);
+  const width = String(capacity).length;
   const names = queue.entries.map(entry => String(entry.name || entry.user)
-    .replace(/[\r\n\t]+/g, " ").replace(/@/g, "＠").replace(/[<>]/g, "")
-    .replace(/\s+/g, " ").trim().slice(0, 80));
-  const lines = [];
-  let listed = 0;
-  for (const name of names) {
-    const line = `• ${name || "Jogador"}`;
-    if (lines.join("\n").length + line.length + 1 > 3400) break;
-    lines.push(line);
-    listed++;
+    .replace(/@/g, "＠").replace(/[<>`]/g, "").replace(/\s+/g, " ").trim().slice(0, 80) || "Jogador");
+  const lines = Array.from({ length: capacity }, (_, index) =>
+    `${String(index + 1).padStart(width, "0")}.  ${names[index] ?? "────────"}`);
+  if (count > capacity) {
+    lines.push("", "Próximos na fila:");
+    let listed = capacity;
+    for (const name of names.slice(capacity)) {
+      const line = `${listed + 1}.  ${name}`;
+      if (lines.join("\n").length + line.length + 1 > 3400) break;
+      lines.push(line);
+      listed++;
+    }
+    if (listed < count) lines.push(`… e mais ${count - listed}`);
   }
-  if (listed < count) lines.push(`• … e mais ${count - listed}`);
   return {
     embeds: [{
       title: `Fila permanente · ${size}v${size}`,
-      description: `${count} buscando · ${size * 2} por partida\nA seleção segue a ordem de chegada. Vincule seu SteamID64 com /steam.\n\n**Quem está buscando:**\n${lines.length ? lines.join("\n") : "Ninguém no momento."}`,
+      description: `\`${count} buscando\` · **${vacancies} ${vacancies === 1 ? "vaga livre" : "vagas livres"}** · ${capacity} por partida\nA seleção segue a ordem de chegada. Vincule seu SteamID64 com /steam.\n\n**Vagas da fila**\n\`\`\`\n${lines.join("\n")}\n\`\`\``,
       color: 0x29cf82,
     }],
     components: [{ type: 1, components: [
@@ -334,7 +342,13 @@ export class Bot extends DurableObject {
     return this.ctx.blockConcurrencyWhile(async()=>{
       const s=await this.ctx.storage.get("state")??{games:{},steam:{},counter:0};
       const draftsChanged=finishPendingDrafts(s);
-      if(syncQueue(s)||draftsChanged){
+      let panelsChanged = false;
+      for (const queue of Object.values(s.permanentQueues ?? {})) {
+        if (!queue.message || queue.layoutVersion === queuePanelVersion || queue.refreshAt) continue;
+        queue.refreshAt = Date.now();
+        panelsChanged = true;
+      }
+      if(syncQueue(s)||draftsChanged||panelsChanged){
         await this.ctx.storage.put("state",s);
         await this.scheduleTurns(s);
       }
@@ -529,7 +543,7 @@ export class Bot extends DurableObject {
             "Não consegui configurar o canal. Confira se o bot tem permissão para gerenciar canais e permissões.");
         }
         const queue = queues[size] = { channel: i.channel_id, panel: i.id,
-          entries: existing?.entries ?? [], waitSamples: existing?.waitSamples ?? [] };
+          entries: existing?.entries ?? [], waitSamples: existing?.waitSamples ?? [], layoutVersion: queuePanelVersion };
         await persist();
         return Response.json({ type: 4, data: queuePanel(size, queue) });
       }
@@ -1004,9 +1018,13 @@ export class Bot extends DurableObject {
         try {
           await this.discordRequest(`channels/${queue.channel}/messages/${queue.message}`, "PATCH",
             queuePanel(Number(size), queue), 1500);
+          queue.layoutVersion = queuePanelVersion;
           delete queue.refreshAt;
         } catch (error) {
-          if (error.status === 404 || error.status === 403) delete queue.refreshAt;
+          if (error.status === 404 || error.status === 403) {
+            delete queue.refreshAt;
+            queue.layoutVersion = queuePanelVersion;
+          }
           else queue.refreshAt = now + Math.max(5000, (Number(error.retryAfter) || 0) * 1000);
         }
       }
