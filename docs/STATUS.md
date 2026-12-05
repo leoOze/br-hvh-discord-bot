@@ -10,7 +10,7 @@ BR hvh é um projeto aberto de partidas competitivas com Discord, site e servido
 - Site aberto para consulta; Discord como única autenticação prevista para participar.
 - Contas Steam alternativas permitidas. O bot já possui vínculo múltiplo; limite futuro de até 30 e apresentação undercover ainda precisam ser fechados/implementados.
 - Nova liga sem importar ranking ou histórico de jogadores. Não apagar banco de produção; criar implantação/temporada nova. Rating numérico inicial ainda pode ser ajustado; o código atual do bot usa base 1000.
-- Site e Discord devem compartilhar a mesma autoridade de fila e resultado. A integração web ainda não existe.
+- Site e Discord compartilham a mesma fila e o ranking da nova liga.
 - Um servidor CS2 atende uma partida por vez. Próxima fila pode reunir jogadores enquanto aguarda.
 - Torneios brasileiros 2v2 entram depois do fluxo completo validado; não estão implementados.
 - Hospedagem pretendida: frontend e backend na Cloudflare gratuita dentro das franquias, CS2 separado. Estimativa inicial de cerca de 20 usuários; orçamento máximo para o site de R$20/mês. Domínio próprio não incluído.
@@ -24,7 +24,7 @@ React apresenta as telas. Um Worker valida sessões e pedidos. O bot atual usa D
 1. **Concluído no Discord:** painéis permanentes de 1v1, 2v2 e 5v5 publicados nos canais próprios. Cada painel mostra publicamente o total e os nomes de quem está buscando, com botões para entrar, sair e consultar **Minha busca**. A consulta e a confirmação de entrada são privadas e mostram o tempo decorrido; quando disponíveis, também incluem uma média recente de espera.
 2. **Concluído no Worker:** fila persistente pela ordem de entrada, criação automática de partidas elegíveis e permissões dos canais configuradas para @everyone visualizar e ler o histórico sem enviar mensagens. Não é preciso executar `/lobby` para reabrir uma fila.
 3. **Concluído no código:** ao formar a partida, separar o grupo seguinte. Em modos de equipe, votação de capitães, escolha dos times e veto; no 1v1, seguir ao veto. Voto no próprio nome é rejeitado e votos antigos em si mesmo não contam.
-4. **Pendente:** testar cliques com membros comuns e concluir partidas reais nos três modos no CS2. A integração do site ainda não existe; ligar o site ao mesmo estado depois dessas validações. Ver a [especificação da fila](https://github.com/leoOze/br-hvh-site/blob/main/docs/PROXIMA-ENTREGA.md).
+4. **Site:** as rotas públicas em produção exibem a fila e o ranking do bot em 2v2 e 5v5. Os testes locais cobrem o clique em Puxar e a formação da partida. Falta validar a entrada pelo site com uma conta real e concluir partidas no CS2.
 
 Em 5 de dezembro de 2026, o Worker de produção `premiere-discord-bot` foi publicado com a busca privada e os painéis. O endpoint temporário de configuração foi removido na publicação final. Testes locais cobrem a fila, prioridade e abertura da votação; eles não substituem a confirmação com contas reais nem uma partida completa no servidor CS2.
 

@@ -303,8 +303,13 @@ function validScore(blue,red){
   return [blue,red].every(score=>Number.isInteger(score)&&score>=0&&score<=200)&&blue!==red;
 }
 
+function ratingTable(state, size) {
+  const all = state.leagueRatings ??= {};
+  return all[size] ??= {};
+}
+
 function finishResult(state,g,blue,red){
-  const table=(state.ratings??={})[g.size]??={};
+  const table=ratingTable(state,g.size);
   const winner=blue>red?0:1;
   const avg=g.teams.map(t=>t.length?t.reduce((sum,id)=>sum+(table[id]?.elo??1000),0)/t.length:1000);
   const delta=Math.max(1,Math.round(32*(1-1/(1+10**((avg[1-winner]-avg[winner])/400)))));
@@ -317,6 +322,7 @@ function finishResult(state,g,blue,red){
     return {id,before,after:r.elo};
   }));
   g.score=blue+" × "+red;
+  g.leagueRated=true;
   g.stage="done";
 }
 
@@ -331,6 +337,97 @@ export class Bot extends DurableObject {
       if(syncQueue(s)||draftsChanged){
         await this.ctx.storage.put("state",s);
         await this.scheduleTurns(s);
+      }
+      if(new URL(request.url).pathname==="/site-api"){
+        const size=Number(i.mode);
+        if(i.action==="site-state"){
+          if(![2,5].includes(size))return Response.json({error:"Modo inválido."},{status:400});
+          const names={...(s.userNames??{})};
+          for(const game of Object.values(s.games).sort((a,b)=>(a.number??0)-(b.number??0)))
+            Object.assign(names,game.names??{});
+          const players=Object.entries(s.leagueRatings?.[size]??{})
+            .map(([id,r])=>({id,name:names[id]??"Jogador",elo:r.elo??1000,wins:r.wins??0,losses:r.losses??0}))
+            .sort((a,b)=>b.elo-a.elo||b.wins-a.wins||a.id.localeCompare(b.id)).slice(0,100);
+          const queue=s.permanentQueues?.[size];
+          const entries=queue?.entries?.map(entry=>({id:entry.user,name:entry.name??names[entry.user]??"Jogador"}))??[];
+          return Response.json({mode:size,players,queue:{configured:!!queue,count:entries.length,players:entries,
+            position:i.user?entries.findIndex(entry=>entry.id===String(i.user))+1:0},
+            server:{connectedPlayers:s.bridgePlayers?.length??0,seenAt:s.bridgeSeenAt??null}});
+        }
+        if(i.action==="leaderboard"){
+          if(![1,2,3,5].includes(size))return Response.json({error:"Modo inválido."},{status:400});
+          const names={...(s.userNames??{})};
+          for(const game of Object.values(s.games).sort((a,b)=>(a.number??0)-(b.number??0)))
+            Object.assign(names,game.names??{});
+          const rows=Object.entries(s.leagueRatings?.[size]??{})
+            .map(([id,r])=>({id,name:names[id]??"Jogador",elo:r.elo??1000,wins:r.wins??0,losses:r.losses??0}))
+            .sort((a,b)=>b.elo-a.elo||b.wins-a.wins||a.id.localeCompare(b.id)).slice(0,100);
+          return Response.json({mode:size,players:rows});
+        }
+        if(i.action==="queue-status"){
+          if(![1,2,5].includes(size))return Response.json({error:"Modo inválido."},{status:400});
+          const queue=s.permanentQueues?.[size];
+          if(!queue)return Response.json({mode:size,count:0,players:[],configured:false});
+          return Response.json({mode:size,count:queue.entries.length,configured:true,
+            players:queue.entries.map(entry=>({id:entry.user,name:entry.name??s.userNames?.[entry.user]??"Jogador"})),
+            position:i.user?queue.entries.findIndex(entry=>entry.user===String(i.user))+1:0});
+        }
+        if(i.action==="queue-change"){
+          const user=String(i.user??"");
+          if(!user||user.length>24||![1,2,5].includes(size)||!['pull','leave'].includes(i.change)||
+             typeof i.name!=="string"||i.name.length>128)
+            return Response.json({error:"Pedido inválido."},{status:400});
+          const queue=s.permanentQueues?.[size];
+          if(!queue)return Response.json({error:"A fila ainda não está configurada neste modo."},{status:409});
+          s.userNames??={};
+          s.userNames[user]=i.name;
+          if(i.change==="pull"){
+            if(!validSteamId(s.steam?.[user]))
+              return Response.json({error:"Vincule e selecione seu SteamID64 no Discord antes de buscar."},{status:409});
+            if(!queue.entries.some(entry=>entry.user===user)){
+              s.queueSequence=(s.queueSequence??0)+1;
+              queue.entries.push({user,name:i.name,sequence:s.queueSequence,joinedAt:Date.now()});
+            }else{
+              const entry=queue.entries.find(item=>item.user===user);
+              entry.name=i.name;
+            }
+          }else queue.entries=queue.entries.filter(entry=>entry.user!==user);
+          if(!queue.message){
+            try{
+              const response=await this.discordRequest(`channels/${queue.channel}/messages?limit=100`);
+              const messages=await response.json();
+              const componentId=`fila:${size}:entrar:${queue.panel}`;
+              queue.message=messages.find(message=>message.author?.bot&&
+                message.components?.some(row=>row.components?.some(component=>component.custom_id===componentId)))?.id??null;
+            }catch(error){console.error("Não foi possível localizar o painel da fila:",error.message);}
+          }
+          if(!queue.message)return Response.json({error:"O painel do Discord ainda não está disponível."},{status:409});
+          queue.refreshAt=Date.now();
+          formQueuedMatch(s,this.env);
+          syncQueue(s);
+          await this.ctx.storage.put("state",s);
+          await this.scheduleTurns(s);
+          const searching=queue.entries.some(entry=>entry.user===user);
+          const game=Object.values(s.games).find(match=>match.players?.includes(user)&&!['done','closed'].includes(match.stage));
+          return Response.json({mode:size,searching,position:searching?queue.entries.findIndex(entry=>entry.user===user)+1:0,
+            match:!searching&&i.change==="pull"?game?.number??null:null,
+            count:queue.entries.length,players:queue.entries.map(entry=>({id:entry.user,name:entry.name??"Jogador"}))});
+        }
+        if(i.action==="profile"){
+          const user=String(i.user??"");
+          if(!user||user.length>24)return Response.json({error:"Usuário inválido."},{status:400});
+          const names={...(s.userNames??{})};
+          const history=Object.values(s.games).filter(game=>game.stage==="done"&&game.leagueRated&&game.players?.includes(user))
+            .sort((a,b)=>(b.number??0)-(a.number??0)).slice(0,30);
+          for(const game of Object.values(s.games).sort((a,b)=>(a.number??0)-(b.number??0)))
+            Object.assign(names,game.names??{});
+          return Response.json({id:user,name:names[user]??"Jogador",
+            ratings:Object.fromEntries([1,2,3,5].map(mode=>[mode,s.leagueRatings?.[mode]?.[user]??{elo:1000,wins:0,losses:0}])),
+            matches:history.map(game=>({mode:game.size,map:game.maps?.[0]??null,score:game.score??null,
+              won:game.teams?.[game.winner]?.includes(user)??false,
+              number:game.number}))});
+        }
+        return Response.json({error:"Ação desconhecida."},{status:400});
       }
       if(new URL(request.url).pathname==="/bridge"){
         const games=Object.values(s.games);
@@ -488,7 +585,7 @@ export class Bot extends DurableObject {
         }
         command=action;
       }
-      const scores=s.ratings??={};
+      const scores=s.leagueRatings??={};
       const table=g?(scores[g.size]??={}):{};
       switch(command){
         case "rating": {
@@ -956,6 +1053,11 @@ const hex = value => Uint8Array.from(value.match(/../g).map(x=>parseInt(x,16)));
 export default {
   async fetch(request,env){
     if(request.method==="GET"&&new URL(request.url).pathname==="/")return new Response("Premiere Discord Bot");
+    if(new URL(request.url).pathname==="/site-api"){
+      if(request.method!=="POST"||!env.SITE_API_TOKEN||request.headers.get("Authorization")!=="Bearer "+env.SITE_API_TOKEN)
+        return new Response(null,{status:401});
+      return env.BOT.getByName(env.DISCORD_GUILD_ID).fetch("https://bot/site-api",{method:"POST",body:await request.text()});
+    }
     if(new URL(request.url).pathname==="/match-bridge"){
       if(request.method!=="POST"||!env.MATCH_BRIDGE_TOKEN||request.headers.get("Authorization")!=="Bearer "+env.MATCH_BRIDGE_TOKEN)
         return new Response(null,{status:401});

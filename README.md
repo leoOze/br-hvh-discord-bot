@@ -50,11 +50,13 @@ Testes locais usam IDs sintéticos e chamadas Discord simuladas. Cobrem fluxo ma
 
 Após publicar o Worker, registre `painel-fila` com `node register.mjs painel-fila`. Um administrador roda `/painel-fila` no canal de texto dedicado a cada modo. O comando mantém as demais permissões de @everyone e configura visualização, histórico e bloqueio de envio. O bot precisa conseguir gerenciar as permissões do canal e publicar mensagens após a mudança. Verifique também as permissões adicionais de cargos e do próprio bot.
 
-Os jogadores usam **Entrar na fila**, **Sair da fila** e **Minha busca**. O painel lista publicamente os nomes de quem está buscando e atualiza o total e a lista ao entrar ou sair. A interação também responde em privado. **Minha busca** mostra o tempo decorrido e, quando já houver amostras, a média recente. A ordem persiste. A partida recebe seu próprio card de votação e veto. O painel permanece disponível durante o jogo. Rodar o comando novamente no mesmo canal substitui os botões antigos sem perder a fila.
+Os jogadores usam **Entrar na fila**, **Sair da fila** e **Minha busca**. O painel lista publicamente os nomes de quem está buscando e atualiza o total e a lista ao entrar ou sair. A interação também responde em privado. **Minha busca** mostra o tempo decorrido e, quando já houver amostras, a média recente. A ordem persiste. Ao completar o time, o bot forma a partida e publica seu card de capitães e veto mesmo que o servidor esteja livre.
+
+O site usa um endpoint interno protegido por `SITE_API_TOKEN` para ler o mesmo estado e enviar ações de fila autenticadas. Configure o mesmo segredo no Worker do bot e no Worker do site. Ele nunca deve ir para variáveis `VITE_*` nem para o navegador.
 
 ## Ranking novo
 
-Uma implantação nova tem estado vazio. O código inicia rating em 1000 quando necessário; não importa jogadores nem classificações antigas. Não remova um Durable Object existente para iniciar a nova liga: use Worker/namespace novo.
+O ranking BR hvh usa a tabela `leagueRatings`, que começa vazia e inicia jogadores em 1000; a tabela anterior `ratings` permanece preservada, sem migração ou exclusão. O bot e o site leem e atualizam a mesma classificação BR hvh. Não apague o Durable Object existente.
 
 ## O que falta
 

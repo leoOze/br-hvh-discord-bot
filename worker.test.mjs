@@ -76,6 +76,55 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
  console.log("Fila permanente preserva a prioridade, valida SteamID64 e inicia votação após o resultado OK");
 }
 
+{
+ let current={counter:0,games:{},steam:{
+   "201":"76561200000000201","202":"76561200000000202",
+ },permanentQueues:{1:{channel:"game",panel:"setup",message:null,entries:[],waitSamples:[]}}};
+ const ctx={storage:{get:async()=>structuredClone(current),put:async(_,value)=>{current=structuredClone(value)},setAlarm:async()=>{}},
+   blockConcurrencyWhile:callback=>callback(),waitUntil:()=>{}};
+ const bot=new Bot(ctx,{});
+ bot.discordRequest=async(path,method,payload)=>{
+   if(method==="POST"&&path==="channels/game/messages")return Response.json({id:"formed-card"});
+   return new Response(null,{status:204});
+ };
+ const enter=async user=>(await bot.fetch(new Request("https://local",{method:"POST",body:JSON.stringify({
+   type:3,id:"click-"+user,guild_id:"guild",channel_id:"game",message:{id:"panel"},
+   member:{permissions:"0",user:{id:user,username:"Player "+user}},
+   data:{custom_id:"fila:1:entrar:setup"},
+ })}))).json();
+ assert.match((await enter("201")).data.content,/Buscando há/);
+ assert.match((await enter("202")).data.content,/Partida encontrada/);
+ assert.equal(Object.values(current.games).length,1);
+ assert.deepEqual(current.games["queue-1"].players,["201","202"]);
+ assert.equal(current.permanentQueues[1].entries.length,0);
+ console.log("Puxar forma automaticamente a partida quando o último jogador entra e o servidor está livre OK");
+}
+
+{
+ let current={counter:0,games:{},steam:{
+   "301":"76561200000000301","302":"76561200000000302",
+   "303":"76561200000000303","304":"76561200000000304",
+ },ratings:{2:{old:{elo:2500,wins:30,losses:0}}},permanentQueues:{2:{channel:"game",panel:"setup",message:"panel",entries:[],waitSamples:[]}}};
+ const ctx={storage:{get:async()=>structuredClone(current),put:async(_,value)=>{current=structuredClone(value)},setAlarm:async()=>{}},
+   blockConcurrencyWhile:callback=>callback(),waitUntil:()=>{}};
+ const bot=new Bot(ctx,{});
+ const site=async data=>(await bot.fetch(new Request("https://local/site-api",{method:"POST",body:JSON.stringify(data)}))).json();
+ assert.deepEqual((await site({action:"leaderboard",mode:2})).players,[]);
+ const first=await site({action:"queue-change",change:"pull",mode:2,user:"301",name:"Jogador A"});
+ assert.equal(first.searching,true);
+ const searching=await site({action:"queue-status",mode:2,user:"302"});
+ assert.equal(searching.count,1);
+ assert.equal(searching.players[0].name,"Jogador A");
+ await site({action:"queue-change",change:"pull",mode:2,user:"302",name:"Jogador B"});
+ await site({action:"queue-change",change:"pull",mode:2,user:"303",name:"Jogador C"});
+ const second=await site({action:"queue-change",change:"pull",mode:2,user:"304",name:"Jogador D"});
+ assert.equal(second.searching,false);
+ assert.equal(second.match,1);
+ assert.equal(current.ratings[2].old.elo,2500);
+ assert.equal(current.leagueRatings,undefined);
+ console.log("API do site compartilha a fila do Discord, forma o time e não importa o ranking legado OK");
+}
+
 globalThis.fetch=async url=>Response.json(url.endsWith("/roles")
  ? [{id:"10",name:"Host",position:5},{id:"11",name:"Superior",position:6},{id:"12",name:"Inferior",position:4}]
  : {owner_id:"99"});
@@ -195,15 +244,15 @@ for(const manual of [false,true]) for(const {size,force4v4} of [1,2,3,5].map(siz
  if(manual)assert.match((await submit("13","8")).data.content,/registrados/);
  else await send(result);
  assert.match((await submit("13","8")).data.content,/ativo/);
- for(const id of state.games.l.teams[0])assert.equal(state.ratings[size][id].elo,1016);
- for(const id of state.games.l.teams[1])assert.equal(state.ratings[size][id].elo,984);
+ for(const id of state.games.l.teams[0])assert.equal(state.leagueRatings[size][id].elo,1016);
+ for(const id of state.games.l.teams[1])assert.equal(state.leagueRatings[size][id].elo,984);
  assert.match((await button("ranking","1")).data.content,/1016 Elo/);
  await button("cancelar","1");
  assert.equal(state.games.l.stage,"done");
  assert.match((await send({name:"unlink"})).data.content,/desvinculado/);
  assert.equal(state.steam["1"],undefined);
  assert.ok(state.steam["2"]);
- assert.equal(state.ratings[size]["1"].wins+state.ratings[size]["1"].losses,1);
+ assert.equal(state.leagueRatings[size]["1"].wins+state.leagueRatings[size]["1"].losses,1);
  console.log(playersPerTeam+"v"+playersPerTeam+(manual?" manual":" por prazo")+" OK");
 }
 const keys=await crypto.subtle.generateKey("Ed25519",true,["sign","verify"]);
@@ -253,8 +302,8 @@ assert.equal((await submitResult("de_dust2",13,13)).status,409);
 assert.equal((await submitResult("de_dust2",8,13)).status,204);
 assert.equal((await submitResult("de_dust2",8,13)).status,204);
 assert.equal(automaticState.games.a.winner,1);
-assert.equal(automaticState.ratings[1]["1"].elo,984);
-assert.equal(automaticState.ratings[1]["2"].elo,1016);
+assert.equal(automaticState.leagueRatings[1]["1"].elo,984);
+assert.equal(automaticState.leagueRatings[1]["2"].elo,1016);
 console.log("Placar automatico validado");
 
 let retryState={games:{l:{id:"l",step:1,channel:"c",message:"m",stage:"veto",size:1,
@@ -656,8 +705,8 @@ assert.equal(queueState.games.next.stage,"assigned");
 assert.equal((await (await queuedBridge({})).json()).matchid,2);
 assert.equal((await (await queuedBridge({admin_access:true,players:[]})).json()).match.matchid,2);
 assert.equal((await queuedBridge(firstResult)).status,204);
-assert.equal(queueState.ratings[1].a.elo,1016);
-assert.equal(queueState.ratings[1].b.elo,984);
+assert.equal(queueState.leagueRatings[1].a.elo,1016);
+assert.equal(queueState.leagueRatings[1].b.elo,984);
 assert.equal((await queuedBridge({ready:2,map:queueState.games.next.maps[0]})).status,204);
 assert.equal(queueState.games.next.stage,"live");
 assert.equal((await queuedSend({name:"lobby",options:[{name:"modo",value:5}]},"c",2,"third")).type,4);
