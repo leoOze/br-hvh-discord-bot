@@ -322,8 +322,9 @@ function resultCard(g){
 
 const voiceRooms = env => JSON.parse(env.VOICE_ROOMS || '{}');
 
-function validScore(blue,red){
-  return [blue,red].every(score=>Number.isInteger(score)&&score>=0&&score<=200)&&blue!==red;
+function validScore(blue,red,forfeitTeam=null){
+  return [blue,red].every(score=>Number.isInteger(score)&&score>=0&&score<=200) &&
+    (forfeitTeam==null ? blue!==red : [1,2].includes(forfeitTeam));
 }
 
 function ratingTable(state, size) {
@@ -331,9 +332,9 @@ function ratingTable(state, size) {
   return all[size] ??= {};
 }
 
-function finishResult(state,g,blue,red){
+function finishResult(state,g,blue,red,forfeitTeam=null){
   const table=ratingTable(state,g.size);
-  const winner=blue>red?0:1;
+  const winner=forfeitTeam==null ? (blue>red?0:1) : 2-forfeitTeam;
   const avg=g.teams.map(t=>t.length?t.reduce((sum,id)=>sum+(table[id]?.elo??1000),0)/t.length:1000);
   const delta=Math.max(1,Math.round(32*(1-1/(1+10**((avg[1-winner]-avg[winner])/400)))));
   g.winner=winner;
@@ -345,6 +346,7 @@ function finishResult(state,g,blue,red){
     return {id,before,after:r.elo};
   }));
   g.score=blue+" × "+red;
+  if(forfeitTeam!=null)g.score+=` · Desistência do Time ${forfeitTeam===1?"A":"B"}`;
   g.leagueRated=true;
   g.stage="done";
   g.resultPublishAt=Date.now();
@@ -524,12 +526,12 @@ export class Bot extends DurableObject {
           return new Response(null,{status:204});
         }
         if(i.result!==undefined){
-          const {matchid,map,blue,red}=i.result??{};
+          const {matchid,map,blue,red,forfeitTeam=null}=i.result??{};
           const finished=games.find(g=>g.number===matchid&&g.maps?.[0]===map);
-          if(!finished||!validScore(blue,red))return Response.json({error:"Partida, mapa ou placar inválido."},{status:409});
+          if(!finished||!validScore(blue,red,forfeitTeam))return Response.json({error:"Partida, mapa ou placar inválido."},{status:409});
           if(finished.stage==="done")return new Response(null,{status:204});
           if(finished.stage!=="live")return new Response(null,{status:409});
-          finishResult(s,finished,blue,red);
+          finishResult(s,finished,blue,red,forfeitTeam);
           formQueuedMatch(s,this.env);
           syncQueue(s);
           await this.ctx.storage.put("state",s);

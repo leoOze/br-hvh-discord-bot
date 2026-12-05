@@ -805,6 +805,22 @@ assert.ok(!deleted.includes(activeCard)&&!deleted.includes(waitingCard));
 console.log("Limpeza do canal preserva cards ativos e em espera, inclusive antes do primeiro join OK");
 
 {
+ let stored={games:{s:{id:"s",number:80,size:1,stage:"live",maps:["de_mirage"],players:["a","b"],teams:[["a"],["b"]]}}};
+ const bot=new Bot({storage:{get:async()=>structuredClone(stored),put:async(_,value)=>{stored=structuredClone(value)},setAlarm:async()=>{}},
+   blockConcurrencyWhile:callback=>callback(),waitUntil:()=>{}},{});
+ const submit=(forfeitTeam)=>bot.fetch(new Request("https://local/bridge",{method:"POST",
+   body:JSON.stringify({result:{matchid:80,map:"de_mirage",blue:5,red:5,forfeitTeam}})}));
+ assert.equal((await submit(3)).status,409);
+ assert.equal((await submit(null)).status,409);
+ assert.equal((await submit(1)).status,204);
+ assert.equal((await submit(1)).status,204);
+ assert.equal(stored.games.s.winner,1);
+ assert.equal(stored.games.s.score,"5 × 5 · Desistência do Time A");
+ assert.equal(stored.leagueRatings[1].a.losses,1);
+ assert.equal(stored.leagueRatings[1].b.wins,1);
+}
+
+{
  const game={id:"queue-60",number:60,size:5,stage:"done",channel:"host",message:"missing",
    maps:["cs_office"],score:"5 × 13",winner:1,results:[
      [{id:"1",before:1000,after:984}],[{id:"2",before:1000,after:1016}],
