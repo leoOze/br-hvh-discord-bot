@@ -70,8 +70,16 @@ function useConnectedAccounts(state,connected) {
   return rosterChanged;
 }
 const tag = id => "<@"+id+">";
-const connectCommand = env => (env.CS2_PASSWORD?'password "'+env.CS2_PASSWORD+'"; ':"")+
-  "connect "+(env.CS2_ADDRESS??"127.0.0.1:27115");
+const connectCommand = env => env.CS2_ADDRESS
+  ? (env.CS2_PASSWORD ? 'password "' + env.CS2_PASSWORD + '"; ' : "") + "connect " + env.CS2_ADDRESS
+  : "O endereço do servidor ainda não foi configurado.";
+
+function refreshConnectionCard(state, env) {
+  const game = serverGame(state);
+  if (!env.DISCORD_TOKEN || !game?.message || game.refreshAt || game.cardAddress === (env.CS2_ADDRESS ?? "")) return false;
+  game.refreshAt = Date.now();
+  return true;
+}
 function captainVotes(game) {
   return Object.entries(game.votes ?? {})
     .filter(([voter, candidate]) => voter !== candidate &&
@@ -373,7 +381,9 @@ export class Bot extends DurableObject {
         queue.refreshAt = Date.now();
         panelsChanged = true;
       }
-      if(syncQueue(s)||draftsChanged||panelsChanged){
+      const queueChanged = syncQueue(s);
+      const connectionChanged = refreshConnectionCard(s,this.env);
+      if(queueChanged||draftsChanged||panelsChanged||connectionChanged){
         await this.ctx.storage.put("state",s);
         await this.scheduleTurns(s);
       }
@@ -902,10 +912,11 @@ export class Bot extends DurableObject {
       const rosterChanged=useConnectedAccounts(current,requested);
       const draftChanged=finishPendingDrafts(current);
       const queueChanged=syncQueue(current);
+      const connectionChanged=refreshConnectionCard(current,this.env);
       for(const [steam,move] of Object.entries(current.teamMoves??{}))
         if(move.expires_at<=Date.now())delete current.teamMoves[steam];
       await this.ctx.storage.put("state",current);
-      if(rosterChanged||draftChanged||queueChanged)await this.scheduleTurns(current);
+      if(rosterChanged||draftChanged||queueChanged||connectionChanged)await this.scheduleTurns(current);
       const games=Object.values(current.games);
       const game=serverGame(current);
       const admins=grants.flat().filter(g=>g&&steamIds(current,g.discord).includes(g.steam)).map(g=>g.steam);
@@ -1092,10 +1103,14 @@ export class Bot extends DurableObject {
       await Promise.all(pending.map(async g=>{
         try {
           await this.discordRequest("channels/"+g.channel+"/messages/"+g.message,"PATCH",card(g,this.env),1500);
+          g.cardAddress=this.env.CS2_ADDRESS??"";
           delete g.refreshAt;
         } catch(error){
           console.error("Falha ao atualizar o lobby do Discord:",error.message);
-          if(error.status>=400&&error.status<500)delete g.refreshAt;
+          if(error.status>=400&&error.status<500){
+            g.cardAddress=this.env.CS2_ADDRESS??"";
+            delete g.refreshAt;
+          }
           else g.refreshAt=Date.now()+Math.max(5000,(Number(error.retryAfter)||0)*1000);
         }
       }));

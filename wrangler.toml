@@ -4,7 +4,7 @@ compatibility_date = "2026-12-05"
 workers_dev = true
 
 [vars]
-CS2_ADDRESS = "127.0.0.1:27115"
+CS2_ADDRESS = ""
 DISCORD_WL_ROLE_ID = ""
 HISTORY_CHANNELS = '{}'
 HOST_CHANNELS = '[]'
