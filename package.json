@@ -1,0 +1,11 @@
+{
+  "name": "br-hvh-discord-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node worker.test.mjs",
+    "deploy": "npx wrangler deploy",
+    "register": "node register.mjs"
+  }
+}

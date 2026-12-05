@@ -1,0 +1,19 @@
+name = "br-hvh-discord-bot"
+main = "worker.js"
+compatibility_date = "2026-12-05"
+workers_dev = true
+
+[vars]
+CS2_ADDRESS = "127.0.0.1:27115"
+DISCORD_WL_ROLE_ID = ""
+HISTORY_CHANNELS = '{}'
+HOST_CHANNELS = '[]'
+VOICE_ROOMS = '{}'
+
+[[durable_objects.bindings]]
+name = "BOT"
+class_name = "Bot"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Bot"]
