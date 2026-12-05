@@ -104,22 +104,31 @@ const {Bot,default:worker}=await import("data:text/javascript;base64,"+Buffer.fr
 
 {
  let current={counter:0,games:{},steam:{
-   "301":"76561200000000301","302":"76561200000000302",
-   "303":"76561200000000303","304":"76561200000000304",
+   "123456789012345301":"76561200000000301","123456789012345302":"76561200000000302",
+   "123456789012345303":"76561200000000303","123456789012345304":"76561200000000304",
  },ratings:{2:{old:{elo:2500,wins:30,losses:0}}},permanentQueues:{2:{channel:"game",panel:"setup",message:"panel",entries:[],waitSamples:[]}}};
  const ctx={storage:{get:async()=>structuredClone(current),put:async(_,value)=>{current=structuredClone(value)},setAlarm:async()=>{}},
    blockConcurrencyWhile:callback=>callback(),waitUntil:()=>{}};
- const bot=new Bot(ctx,{});
+ const bot=new Bot(ctx,{DISCORD_GUILD_ID:"guild",DISCORD_TOKEN:"test"});
+ bot.discordRequest=async path => {
+   if(path.endsWith("999")) throw Object.assign(new Error("Unknown Member"),{status:404});
+   return Response.json({pending:path.endsWith("998")});
+ };
  const site=async data=>(await bot.fetch(new Request("https://local/site-api",{method:"POST",body:JSON.stringify(data)}))).json();
- assert.deepEqual((await site({action:"leaderboard",mode:2})).players,[]);
- const first=await site({action:"queue-change",change:"pull",mode:2,user:"301",name:"Jogador A"});
+ assert.deepEqual(await site({action:"membership",user:"123456789012345301"}), {member:true});
+ for (const user of ["123456789012345999","123456789012345998"]) {
+   assert.equal((await site({action:"queue-change",change:"pull",mode:2,user,name:"Blocked"})).code,"guild_required");
+ }
+ assert.equal(current.permanentQueues[2].entries.length,0);
+ assert.deepEqual((await site({action:"leaderboard",mode:2,user:"123456789012345301"})).players,[]);
+ const first=await site({action:"queue-change",change:"pull",mode:2,user:"123456789012345301",name:"Jogador A"});
  assert.equal(first.searching,true);
- const searching=await site({action:"queue-status",mode:2,user:"302"});
+ const searching=await site({action:"queue-status",mode:2,user:"123456789012345302"});
  assert.equal(searching.count,1);
  assert.equal(searching.players[0].name,"Jogador A");
- await site({action:"queue-change",change:"pull",mode:2,user:"302",name:"Jogador B"});
- await site({action:"queue-change",change:"pull",mode:2,user:"303",name:"Jogador C"});
- const second=await site({action:"queue-change",change:"pull",mode:2,user:"304",name:"Jogador D"});
+ await site({action:"queue-change",change:"pull",mode:2,user:"123456789012345302",name:"Jogador B"});
+ await site({action:"queue-change",change:"pull",mode:2,user:"123456789012345303",name:"Jogador C"});
+ const second=await site({action:"queue-change",change:"pull",mode:2,user:"123456789012345304",name:"Jogador D"});
  assert.equal(second.searching,false);
  assert.equal(second.match,1);
  assert.equal(current.ratings[2].old.elo,2500);

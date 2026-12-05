@@ -337,6 +337,25 @@ function finishResult(state,g,blue,red){
 export class Bot extends DurableObject {
   async fetch(request){
     const i=await request.json();
+    const siteRequest = new URL(request.url).pathname === "/site-api";
+    if (siteRequest) {
+      const user = String(i.user ?? "");
+      if (!/^\d{17,20}$/.test(user))
+        return Response.json({error:"Entre com Discord para acessar."},{status:401});
+      if (!this.env.DISCORD_GUILD_ID || !this.env.DISCORD_TOKEN)
+        return Response.json({error:"A verificação do Discord está indisponível."},{status:503});
+      try {
+        const response = await this.discordRequest(`guilds/${this.env.DISCORD_GUILD_ID}/members/${user}`, "GET", undefined, 4000);
+        const member = await response.json();
+        if (member.pending)
+          return Response.json({error:"Conclua a entrada no servidor do Discord.",code:"guild_required"},{status:403});
+      } catch (error) {
+        if (error.status === 404)
+          return Response.json({error:"Entre no servidor do Discord para acessar.",code:"guild_required"},{status:403});
+        return Response.json({error:"Não foi possível verificar seu acesso pelo Discord agora."},{status:503});
+      }
+      if (i.action === "membership") return Response.json({member:true});
+    }
     if(new URL(request.url).pathname==="/bridge"&&i.admin_access===true)
       return this.bridgeAdminAccess(i);
     return this.ctx.blockConcurrencyWhile(async()=>{
@@ -352,7 +371,7 @@ export class Bot extends DurableObject {
         await this.ctx.storage.put("state",s);
         await this.scheduleTurns(s);
       }
-      if(new URL(request.url).pathname==="/site-api"){
+      if(siteRequest){
         const size=Number(i.mode);
         if(i.action==="site-state"){
           if(![2,5].includes(size))return Response.json({error:"Modo inválido."},{status:400});
