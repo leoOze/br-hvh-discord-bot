@@ -30,3 +30,7 @@ React apresenta as telas. Um Worker valida sessões e pedidos. O bot atual usa D
 ## Limites da publicação
 
 Código público não significa serviço novo instalado. Nenhum deploy de produção nem alteração no servidor foi realizado para publicar estes repositórios. Não há banco de jogadores, ranking, IDs reais de canais, tokens, senhas ou jogo CS2 incluídos. Verificar README específico para o que já foi testado.
+
+## Roadmap adicional
+
+Cadastro de clãs e campeonatos entre clãs são uma fase futura solicitada. Regras de gestão de membros e competição ainda não definidas; não implementar no primeiro ciclo.
